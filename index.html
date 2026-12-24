@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ノアの診察室</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Top Bar: Clip Date Card + Weather/Time Panel -->
+    <header class="topbar">
+      <div class="date-clip-card" id="dateCard" title="タップで名前・バックアップ設定">
+        <span class="clip-pin" aria-hidden="true"></span>
+        <span class="clip-pin right" aria-hidden="true"></span>
+        <div class="date-main" id="dateText">12/25 (金)</div>
+        <div class="date-sub" id="patientSub">診察室・設定</div>
+      </div>
+
+      <div class="env-panel">
+        <button class="env-cell" id="rainBtn" type="button" title="タップで雨モード切替">
+          <span id="weatherIcon">🌙</span>
+          <span id="weatherLabel">晴/夜</span>
+        </button>
+        <div class="env-cell clock-cell" id="clockText">01:06</div>
+      </div>
+    </header>
+
+    <!-- Center Scene: Rough-inspired Consultation Room -->
+    <section class="clinic-stage" id="clinicStage" aria-label="診察室">
+      <div class="sky-backdrop" id="skyBackdrop">
+        <div class="rain-overlay" id="rainOverlay"></div>
+      </div>
+
+      <div class="desk-monitor" aria-hidden="true">
+        <div class="monitor-bezel">
+          <div class="monitor-screen" id="monitorText">CHART // OK</div>
+        </div>
+        <div class="monitor-stand"></div>
+      </div>
+
+      <div class="chair-back" aria-hidden="true"></div>
+
+      <!-- Noa: turns between monitor and user (no roaming) -->
+      <button class="noa-rig" id="noaRig" type="button" aria-label="ノアに話しかける">
+        <div class="noa-body">
+          <div class="noa-hair-back"></div>
+          <div class="noa-neck"></div>
+
+          <div class="noa-head">
+            <div class="noa-ear left"></div>
+            <div class="noa-ear right">
+              <span class="noa-pierce"></span>
+            </div>
+            <div class="noa-eyes">
+              <span class="eye"><span class="pupil"></span></span>
+              <span class="lens-bar"></span>
+              <span class="eye"><span class="pupil"></span></span>
+            </div>
+            <div class="noa-cheek-shadow"></div>
+            <div class="noa-mouth"></div>
+            <div class="noa-bangs">
+              <span class="bang b1"></span>
+              <span class="bang b2"></span>
+              <span class="bang b3"></span>
+            </div>
+          </div>
+
+          <div class="noa-coat">
+            <div class="noa-lapel left"></div>
+            <div class="noa-lapel right"></div>
+            <div class="noa-inner">
+              <div class="noa-ribbon"></div>
+            </div>
+            <div class="noa-scope"></div>
+          </div>
+        </div>
+      </button>
+
+      <div class="desk-surface" aria-hidden="true"></div>
+      <div class="story-pill" id="storyPill" hidden></div>
+    </section>
+
+    <!-- Mode Selector -->
+    <nav class="mode-tabs" role="tablist">
+      <button class="mode-tab active" data-mode="chat" type="button">診察</button>
+      <button class="mode-tab" data-mode="habits" type="button">習慣/心</button>
+      <button class="mode-tab" data-mode="timer" type="button">作業</button>
+      <button class="mode-tab" data-mode="report" type="button">週報</button>
+      <button class="mode-tab" data-mode="reset" type="button">鎮静</button>
+    </nav>
+
+    <!-- Lower Binder / Chart Area -->
+    <main class="chart-binder">
+      <!-- 1. Chat (Karte) -->
+      <section class="mode-panel active" id="panel-chat">
+        <div class="pace-bar">
+          <span class="pace-label">送り方：</span>
+          <button class="pace-btn active" id="paceAutoBtn" type="button">約2秒ごと</button>
+          <button class="pace-btn" id="paceTapBtn" type="button">タップで次へ</button>
+          <button class="pace-btn ghost" id="storyBtn" type="button">物語</button>
+        </div>
+
+        <div class="karte-stream" id="chatStream"></div>
+
+        <div class="tap-advance" id="tapAdvance" hidden>
+          タップして次の言葉を聞く…
+        </div>
+
+        <div class="quick-chips">
+          <button class="chip" data-say="疲れた" type="button">疲れた</button>
+          <button class="chip" data-say="褒めて" type="button">褒めて</button>
+          <button class="chip" data-say="やる気ない" type="button">やる気ない</button>
+          <button class="chip" data-say="夜更かししてる" type="button">夜更かし中</button>
+          <button class="chip" data-say="混乱してる" type="button">混乱してる</button>
+        </div>
+
+        <form class="chat-form" id="chatForm">
+          <input id="chatInput" type="text" placeholder="ノアに伝える…" autocomplete="off" />
+          <button class="btn-primary" type="submit">送信</button>
+        </form>
+      </section>
+
+      <!-- 2. Habits & Mental Log -->
+      <section class="mode-panel" id="panel-habits">
+        <div class="sheet-card">
+          <h3>メンタル記録（カルテ追記）</h3>
+          <div class="mood-grid" id="moodGrid">
+            <button class="mood-btn active" data-mood="穏やか" type="button">穏やか</button>
+            <button class="mood-btn" data-mood="元気" type="button">元気</button>
+            <button class="mood-btn" data-mood="モヤモヤ" type="button">モヤモヤ</button>
+            <button class="mood-btn" data-mood="しんどい" type="button">しんどい</button>
+          </div>
+          <input class="field" id="moodMemo" type="text" placeholder="ひとことメモ（任意）" />
+          <button class="btn-accent full" id="saveMoodBtn" type="button">記録する</button>
+        </div>
+
+        <div class="sheet-card">
+          <h3>今日の小さな約束</h3>
+          <div id="habitList"></div>
+          <form class="inline-form" id="habitForm">
+            <input class="field" id="habitInput" type="text" placeholder="約束を追加…" />
+            <button class="btn-primary" type="submit">追加</button>
+          </form>
+        </div>
+
+        <div class="sheet-card">
+          <h3>最近の記録</h3>
+          <div id="moodLogList"></div>
+        </div>
+      </section>
+
+      <!-- 3. Study & Illustration Timer -->
+      <section class="mode-panel" id="panel-timer">
+        <div class="sheet-card center">
+          <div class="work-switch">
+            <button class="work-btn active" data-work="study" type="button">お勉強</button>
+            <button class="work-btn" data-work="illust" type="button">イラスト制作</button>
+          </div>
+          <div class="preset-row">
+            <button class="preset-btn" data-min="5" type="button">5分</button>
+            <button class="preset-btn" data-min="15" type="button">15分</button>
+            <button class="preset-btn active" data-min="25" type="button">25分</button>
+            <button class="preset-btn" data-min="45" type="button">45分</button>
+          </div>
+          <div class="timer-clock" id="timerClock">25:00</div>
+          <div class="timer-btns">
+            <button class="btn-accent" id="timerToggleBtn" type="button">開始</button>
+            <button class="btn-ghost" id="timerResetBtn" type="button">戻す</button>
+          </div>
+          <div class="timer-summary" id="timerSummary">今日：勉強 0分 / イラスト 0分</div>
+        </div>
+      </section>
+
+      <!-- 4. Graph & Weekly Report -->
+      <section class="mode-panel" id="panel-report">
+        <div class="sheet-card">
+          <h3>直近7日（勉強＝紺 / イラスト＝茜）</h3>
+          <div class="bar-chart" id="barChart"></div>
+        </div>
+        <div class="sheet-card">
+          <h3>週次レポート</h3>
+          <div class="report-body" id="weeklyReport"></div>
+        </div>
+      </section>
+
+      <!-- 5. Touch Reset Game -->
+      <section class="mode-panel" id="panel-reset">
+        <div class="sheet-card center">
+          <h3>光を追うタッチリセット</h3>
+          <p class="muted-sm">光った丸をゆっくり押すだけ。失敗も制限もありません。</p>
+          <div class="reset-grid" id="resetGrid"></div>
+          <div class="muted-sm">押した回数：<strong id="resetCount">0</strong></div>
+        </div>
+        <div class="care-box">
+          ここでの対話は気持ちを落ち着ける補助です。つらくて自分を守れなくなりそうな時は、信頼できる人や医療機関、公的な相談窓口にも頼ってくださいね。
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings & Backup Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-card">
+      <h3>診察室の設定・保存</h3>
+      <label class="field-label" for="nameInput">呼んでほしい名前</label>
+      <input class="field" id="nameInput" type="text" maxlength="16" placeholder="例：きみ、ニックネーム" />
+      <div class="backup-row">
+        <button class="btn-ghost" id="exportBtn" type="button">JSON書き出し</button>
+        <label class="btn-ghost file-label">
+          JSON読込
+          <input type="file" id="importFile" accept="application/json" hidden />
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="closeModalBtn" type="button">閉じる</button>
+        <button class="btn-primary" id="saveNameBtn" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
