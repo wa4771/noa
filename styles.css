@@ -1,11 +1,12 @@
+/* ===== 病院らしい白ベースの室内 + 窓の外だけ時間帯連動 ===== */
 :root {
-  --bg-page: #18171c;
-  --scene-top: #262535;
-  --scene-bottom: #383344;
+  --bg-page: #eceef1;
+  --scene-top: #f7f8fa;      /* 壁の上側：清潔なオフホワイト */
+  --scene-bottom: #e7ebf0;   /* 壁の下側：ほんのり青みグレー */
   --window-sky-1: #16182c;
   --window-sky-2: #3c3454;
-  --binder-bg: #f6f1ea;
-  --binder-card: #fffdf9;
+  --binder-bg: #f9f6f2;
+  --binder-card: #ffffff;
   --ink: #2c262b;
   --ink-soft: #756b73;
   --crimson: #9f2234;
@@ -14,33 +15,86 @@
   --study: #4a6fa5;
   --art: #c85a7c;
   --exercise: #4c9a78;
-  --border: #dfd6cb;
+  --border: #dfe2e6;
   --radius: 16px;
 }
 
+/* 室内の壁は白っぽいまま、窓の空だけ時間帯で変化 */
 body[data-time="morning"] {
-  --scene-top: #d9dce6;
-  --scene-bottom: #c9c3cf;
+  --scene-top: #fafbfc;
+  --scene-bottom: #eceff3;
   --window-sky-1: #a7c9e8;
   --window-sky-2: #f4dfcf;
 }
 body[data-time="day"] {
-  --scene-top: #d7dde3;
-  --scene-bottom: #bfc7d1;
+  --scene-top: #ffffff;
+  --scene-bottom: #edf1f5;
   --window-sky-1: #7cb4e4;
   --window-sky-2: #d8ecf8;
 }
 body[data-time="evening"] {
-  --scene-top: #5e4756;
-  --scene-bottom: #443544;
+  --scene-top: #f6f3f2;
+  --scene-bottom: #e8e3e6;
   --window-sky-1: #c96f5d;
   --window-sky-2: #4c3b64;
 }
 body[data-time="night"] {
-  --scene-top: #262535;
-  --scene-bottom: #383344;
+  --scene-top: #eff1f5;
+  --scene-bottom: #dfe4ec;
   --window-sky-1: #131528;
   --window-sky-2: #352d4b;
+}
+
+/* 白い壁に馴染む窓枠 */
+.window-frame {
+  position: absolute;
+  top: 8px;
+  left: 16px;
+  right: 16px;
+  bottom: 34px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 4px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #cfd5dd,
+    inset 0 0 24px rgba(0, 0, 0, 0.22);
+}
+
+/* 白い壁に浮かぶ時計＆天気パネル（少しだけすりガラス） */
+.status-panel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid #d7dce3;
+  border-radius: 12px;
+  padding: 5px 9px;
+  color: var(--ink);
+}
+.chip-btn {
+  border: 1px solid #d7dce3;
+  background: #f4f6f9;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+/* 清潔感のある白い診察デスク */
+.desk-front {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  background: linear-gradient(180deg, #ffffff, #e5e9ee);
+  border-top: 2px solid #cfd5dd;
+  z-index: 5;
 }
 
 * {
