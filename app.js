@@ -273,7 +273,9 @@
     tester.src = "assets/noah.png";
   }
 
-  // チャット機能
+  // チャット機能（1つの会話を句点ごとに区切ってLINE風に送り、送り終えたら必ず停止する）
+  let pendingChunks = [];
+
   function appendBubble(text, containerId = "chat-log", kind = "noah") {
     const log = document.getElementById(containerId);
     const el = document.createElement("div");
@@ -290,34 +292,57 @@
     }
   }
 
+  function splitIntoLineChunks(text) {
+    // 「。」「？」「！」のあとで区切り、1つの会話を2〜3吹き出し程度のLINE風テンポに分ける
+    const parts = text.match(/[^。？！]+[。？！]*/g) || [text];
+    return parts.map(p => p.trim()).filter(Boolean);
+  }
+
+  function sendChunksLineStyle(text, containerId = "chat-log") {
+    clearAutoTimer();
+    pendingChunks = splitIntoLineChunks(text);
+    const step = () => {
+      if (pendingChunks.length === 0) return; // 1つの会話を出し切ったら必ず停止
+      appendBubble(pendingChunks.shift(), containerId);
+      if (pendingChunks.length > 0 && state.autoPlay) {
+        autoTimer = setTimeout(step, 1400);
+      }
+    };
+    step();
+  }
+
+  function flushOrPlayNext(playFn) {
+    if (pendingChunks.length > 0) {
+      clearAutoTimer();
+      appendBubble(pendingChunks.shift());
+      if (pendingChunks.length > 0 && state.autoPlay) {
+        autoTimer = setTimeout(() => flushOrPlayNext(playFn), 1400);
+      }
+      return;
+    }
+    playFn();
+  }
+
   function playGreeting(periodKey = getTimePeriod().key) {
     clearAutoTimer();
     const pack = DIALOGUES[periodKey] || DIALOGUES.night;
     const log = document.getElementById("chat-log");
     log.innerHTML = "";
-    appendBubble(pack.greeting());
     talkQueue = [...pack.lines].sort(() => Math.random() - 0.5);
-    if (state.autoPlay) scheduleNextTalk();
+    // 始まりの会話（1セット）だけLINE風に出して一旦止まる
+    sendChunksLineStyle(pack.greeting());
   }
 
   function nextTalk() {
-    clearAutoTimer();
-    if (talkQueue.length === 0) {
-      const tp = getTimePeriod().key;
-      talkQueue = [...(DIALOGUES[tp] || DIALOGUES.night).lines].sort(() => Math.random() - 0.5);
-    }
-    const lineFn = talkQueue.shift();
-    appendBubble(lineFn());
-    if (state.autoPlay) scheduleNextTalk();
-  }
-
-  function scheduleNextTalk() {
-    clearAutoTimer();
-    autoTimer = setTimeout(() => {
-      if (document.getElementById("panel-chat").classList.contains("active")) {
-        nextTalk();
+    flushOrPlayNext(() => {
+      if (talkQueue.length === 0) {
+        const tp = getTimePeriod().key;
+        talkQueue = [...(DIALOGUES[tp] || DIALOGUES.night).lines].sort(() => Math.random() - 0.5);
       }
-    }, 2200);
+      const lineFn = talkQueue.shift();
+      // 時刻ごとのランダムな会話を1個だけ出して停止
+      sendChunksLineStyle(lineFn());
+    });
   }
 
   function playConditionTalk(cond) {
@@ -325,7 +350,7 @@
     const list = DIALOGUES.conditions[cond] || [];
     if (list.length === 0) return;
     const pick = list[Math.floor(Math.random() * list.length)];
-    appendBubble(pick());
+    sendChunksLineStyle(pick());
   }
 
   // サイドストーリー
@@ -558,12 +583,12 @@
 
     // 送り方トグル
     const pacingBtn = document.getElementById("btn-pacing-toggle");
-    pacingBtn.textContent = state.autoPlay ? "自動2秒" : "タップ送り";
+    pacingBtn.textContent = state.autoPlay ? "自動送り" : "タップ送り";
     pacingBtn.addEventListener("click", () => {
       state.autoPlay = !state.autoPlay;
-      pacingBtn.textContent = state.autoPlay ? "自動2秒" : "タップ送り";
+      pacingBtn.textContent = state.autoPlay ? "自動送り" : "タップ送り";
       saveState();
-      if (state.autoPlay) scheduleNextTalk();
+      /* 次の会話はボタン操作時のみ */
       else clearAutoTimer();
     });
 
