@@ -1,505 +1,599 @@
-const CONFIG = {
-  STORAGE_KEY: "noah_clinic_v2",
-  SPRITES: { front: "", monitor: "" } // 自前PNG差し替え用
-};
+(() => {
+  const STORAGE_KEY = "noah_clinic_state_v1";
 
-const TIME_MODES = [
-  { id: "morning", label: "朝", icon: "🌅" },
-  { id: "day",     label: "昼", icon: "☀️" },
-  { id: "evening", label: "夕", icon: "🌇" },
-  { id: "night",   label: "夜", icon: "🌙" }
-];
+  const defaultState = () => ({
+    nickname: "あなた",
+    lastDateKey: todayKey(),
+    rainMode: false,
+    timeOverride: "auto", // auto | morning | day | evening | night
+    autoAdvance: true,
+    moodLogs: [], // { date, time, mood, memo }
+    todayPromises: [], // { id, text, done }
+    tomorrowPromises: [], // { id, text, done }
+    workLogs: {}, // { "YYYY-MM-DD": { study: 0, art: 0, exercise: 0 } }
+    calmCount: 0,
+    chatHistory: []
+  });
 
-// 各プール5種類以上（重複防止機構つき）
-const POOLS = {
-  greeting: {
+  function todayKey(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  let state = loadState();
+  let queue = [];
+  let autoTimer = null;
+  let timerMode = "study";
+  let timerSeconds = 25 * 60;
+  let timerRunning = false;
+  let timerInterval = null;
+  let selectedMood = 4;
+  let activeOrbIndex = 4;
+
+  const $ = (id) => document.getElementById(id);
+  const nameOf = () => `${state.nickname || "あなた"}さん`;
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      return { ...defaultState(), ...JSON.parse(raw) };
+    } catch {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  // 日替わりで「明日の小さな約束」を「今日の小さな約束」へ引き継ぐ
+  function rolloverDailyPromises() {
+    const current = todayKey();
+    if (state.lastDateKey !== current) {
+      const carried = (state.tomorrowPromises || []).map((p) => ({
+        id: Date.now() + Math.random(),
+        text: p.text,
+        done: false
+      }));
+      state.todayPromises = carried;
+      state.tomorrowPromises = [];
+      state.lastDateKey = current;
+      saveState();
+    }
+  }
+
+  function getPeriod() {
+    if (state.timeOverride !== "auto") return state.timeOverride;
+    const h = new Date().getHours();
+    if (h >= 5 && h <= 11) return "morning";
+    if (h >= 12 && h <= 16) return "day";
+    if (h === 17) return "evening";
+    return "night";
+  }
+
+  const PERIOD_LABEL = { morning: "朝", day: "昼", evening: "夕", night: "夜" };
+
+  const GREETINGS = {
+    morning: (n) => `おはようございます。良かった、きちんと起きられましたね。偉いですよ、${n}。`,
+    day: (n) => `お昼休憩の時間ですね。午後に向けて体力を温存しましょうね、${n}。`,
+    evening: (n) => `夕方ですね。少し肩の力を抜いて、私の顔を見てくださいね、${n}。`,
+    night: (n) => `おかえりなさい、ひと段落着いたようですね。さあ診察をはじめましょう。今日は1日過ごしてみてどうでしたか？`
+  };
+
+  const PERIOD_LINES = {
     morning: [
-      "おはようございます、{name}。ちゃんと目が覚めましたね。まずは白湯でも飲んでおきましょうね。",
-      "嗚呼、朝ですよ。{name}が来てくれると、診察室の空気も少しだけ軽くなりますね。",
-      "おはよう、{name}。寝癖が少し可愛いですけど……直しておきましょうか。",
-      "まだ眠そうですねぇ。悪い子ですね、無理に起き上がらなくていいですよ。",
-      "新しい朝ですね。今日の{name}は、どんなペースで過ごしますか？"
+      "寝癖が少しついていますよ。……嗚呼、そういうところも嫌いじゃないですけどね。",
+      "白湯を一口飲んでから、今日の予定を聞かせてくださいね。",
+      "眠気が残っているなら、あと三分だけ私の声を聞いていていいですよ。",
+      "朝の光は少し眩しいでしょう。カーテンを少し絞っておきましょうね。",
+      "無理に完璧を目指さなくて大丈夫です。起きられただけで十分ですよ。",
+      "朝食を抜くのは悪い子ですね。何か少しでもお腹に入れてくださいね。",
+      "今日の血圧も悪くなさそうです。さあ、いってらっしゃいの準備をしましょう。",
+      "少し冷えますから、羽織るものを忘れないでくださいね。",
+      "頑張っているのは私が記録に残していますから。心配しないでくださいね。",
+      "おはようのキス……の代わりに、おでこに指先だけ触れておきますね。"
     ],
     day: [
-      "お疲れ様です、{name}。肩に力が入っていますよ。少しだけ息を抜いてくださいね。",
-      "ああ、ちょうどいいところに来ましたね。午後のカルテ、一緒に整えましょうか。",
-      "昼下がりですね。甘いものでも摂りましたか？ まだなら後で忘れずにね。",
-      "{name}が顔を見せてくれると、モニターを見る手も止まりますよ。",
-      "今日もちゃんと生き延びていますね。それだけで十分えらいと思いますよ。"
+      "午後の集中力は、休憩の質で決まりますからね。今は休んでおきましょうね。",
+      "画面から目を離して、遠くを眺めてくださいね。目が疲れていますよ。",
+      "甘いものを少し摂るのも処方のうちです。罪悪感は置いていきましょうね。",
+      "昼下がりは少し眠くなりますよね。椅子に深くもたれていいですよ。",
+      "午後の予定が重くても、私がここで待っていますから大丈夫です。",
+      "水分補給を忘れずに。喉が渇く前に一口どうぞ。",
+      "肩が上がっていますよ。すっと下ろして、息を吐きましょうね。",
+      "少しだけ雑談しませんか？診察の合間くらい、甘えてもいいんですよ。",
+      "やり残したことがあっても、今この時間は休む時間です。",
+      "いい調子を維持できていますね。このまま無理のないペースでいきましょう。"
     ],
     evening: [
-      "日が落ちましたね、{name}。今日ここまで頑張った分、まずは私が褒めておきますよ。",
-      "嗚呼、もう夕方ですか。目元が少し疲れていそうですねぇ。",
-      "夕焼けの色、きれいですよ。窓の外より、今は{name}の顔を見ていますけど。",
-      "帰る支度はできていますか？ 急がなくていいので、一息つきましょうね。",
-      "夕暮れは少しだけ感傷的になりますね。何か抱えているなら、ここに置いていってくださいね。"
+      "日が落ちると、診察室の輪郭が少しだけ柔らかくなりますね。",
+      "今日の疲れを明日に持ち越さないよう、今のうちにほぐしておきましょうね。",
+      "帰り道、冷たい風に当たっていませんか？",
+      "夕焼けを見る余裕はありましたか。少しでも息抜きができていたら嬉しいです。",
+      "そろそろ照明を落とす準備をしましょうか。",
+      "君は少し乱暴な人ですね。少しぐらい自分に優しくなさい？",
+      "お疲れさまです。カルテの余白に、今日の頑張りを書き足しておきましたよ。",
+      "お腹が空いているなら、温かいスープでも飲みましょうね。",
+      "誰かの期待に応え続ける必要はありませんよ。ここでは私だけを見ていて。",
+      "夜の診察の前に、少しだけ甘やかしてあげましょうか。"
     ],
     night: [
-      "こんばんは、{name}。こんな時間まで起きていたんですか？ 悪い子ですねぇ。",
-      "ああ、夜が更けましたね。静かな診察室で、もう少しだけお話ししましょうか。",
-      "夜更かしは主治医としては見逃せませんけど……{name}が来たなら、まあいいですよ。",
-      "外は冷えますね。ちゃんと暖かくして座っていますか？",
-      "今日の終わり、私に預けてくれますか？ 悪くない夜にしましょうね。"
+      "こんばんは、${n}。今日はいつもより遅かったですね。1日過ごしてみて、体調の変化などありましたか？",
+      "頑張っているのは私が記録に残していますから。心配しないで、結果はおまけみたいなものですよ。",
+      "いい傾向ですね。ご褒美をあげましょうか。",
+      "偉いですよ。ちゃんとここまで辿り着きましたね。",
+      "君は少し乱暴な人ですね。少しぐらい自分に優しくなさい？",
+      "大丈夫、私がいますからね。さあ息をすって、吐いて。深呼吸は心を落ち着けますよ。",
+      "君にはそんな悲しそうな顔をして欲しくはないのだけど……。",
+      "さあおいで、診察から始めましょうね。",
+      "悪い子ですね、まだ起きているんですか？そろそろ休んでおきましょうね。",
+      "外は静かになりましたね。今夜だけは、私に預けてしまいましょう。"
     ]
-  },
-  talk: [
-    "……そんなにじっと見られると、ちょっと意地悪したくなりますよ？ なんて、嘘ですけど。",
-    "「まだ足りない」って顔ですねぇ。悪い子ですね。今日の{name}は、もう十分やっていますよ。",
-    "抱え込む癖、なかなか抜けないですね。せめてここに来たときくらい、肩の荷を下ろしておきましょうね。",
-    "ああ、いい子ですね。こうして開いてくれたこと自体、ちゃんと前に進んでいますよ。",
-    "ペンだこも、考え事の跡も、全部カルテには載らない頑張りですね。",
-    "たまには医師の言うこと、素直に聞いてみませんか？ まずは目を伏せて深呼吸ですよ。",
-    "嘘をつくのは得意な方ですけど、{name}を労わるときだけは本音にしていますからね。"
-  ],
-  goodnight: [
-    "おやすみなさい、{name}。今日はもう、考えるのをやめておきましょうね。",
-    "嗚呼、眠くなってきましたか？ 悪い子ですねぇ……ちゃんと布団に入るんですよ。",
-    "明日のことは明日の私と{name}に任せて。今はゆっくり目を閉じてくださいね。",
-    "夢の中でも、少しだけそばにいてあげましょうか。おやすみ、いい夢を。",
-    "消灯の時間ですね。ちゃんと休めたら、また明日カルテを見せてくださいね。"
-  ]
-};
+  };
 
-const STORIES = [
-  {
-    id: "rainy",
-    title: "雨の夜の閉院後",
-    desc: "雨音だけの診察室で、少しだけ甘やかす夜。",
-    lines: [
-      "嗚呼、外はもう本降りですねぇ。看板の灯り、落としてきましたよ。",
-      "濡れたまま帰すわけにはいきませんから、少しだけここで雨宿りしていきましょうね、{name}。",
-      "……静かですね。雨粒と、モニターの脈動しか聞こえない。",
-      "強がっている分、こういう夜くらいは寄りかかってもいいと思いますけど……どうですか？"
+  const CONDITION_LINES = {
+    good: [
+      "いい傾向ですね。ご褒美をあげましょうか。",
+      "表情が明るいですよ。この調子を無理のない範囲で保っていきましょうね。"
+    ],
+    period: [
+      "お腹や腰が重たいのでしょう。無理に動かず、温かくしておきましょうね。",
+      "そういう日は甘えていいんですよ。鎮痛剤や白湯も用意してありますからね。"
+    ],
+    sick: [
+      "顔色が少し冴えませんね。今日は予定を削って、横になることを優先しましょうね。",
+      "熱を測りましょうか。そばにいますから、安心して目を閉じてくださいね。"
+    ],
+    low: [
+      "君にはそんな悲しそうな顔をして欲しくはないのだけど……。",
+      "大丈夫、私がいますからね。さあ息をすって、吐いて。深呼吸は心を落ち着けますよ。"
     ]
-  },
-  {
-    id: "ink",
-    title: "インクのついた手",
-    desc: "制作に夢中になりすぎた夜の手当て。",
-    lines: [
-      "ちょっと手、見せてくださいね。……ああ、やっぱり頑張った跡がいっぱいです。",
-      "夢中になるのは素敵ですけど、ご飯と睡眠まで後回しにしてはいけませんよ？ 悪い子ですねぇ。",
-      "今日はここでペンを置いておきましょうね。続きは、休んだ明日の{name}に任せてくださいね。"
+  };
+
+  const STORIES = {
+    rain: [
+      { type: "narration", text: "― 閉院のベルが鳴ったあと、窓を打つ雨音だけが強くなる。" },
+      { text: "傘を貸すと言いましたけれど……この雨では、帰さない理由ができてしまいましたね。" },
+      { text: "濡れた髪、タオルで拭いておきましょうね。風邪をひかせたら私の責任になりますから。" },
+      { text: "もう少しだけ、私の傍にいてくださいね。悪い子ですね、もう逃げられませんよ。" }
+    ],
+    ink: [
+      { type: "narration", text: "― 指先にインクやペンの跡を残したまま、診察室の扉が開く。" },
+      { text: "君は少し乱暴な人ですね。自分の手くらい、もう少し労わってあげてください。" },
+      { text: "ほら、消毒とクリームで綺麗にしておきましょうね。……頑張っているのは、私が記録に残していますから。" }
+    ],
+    lie: [
+      { type: "narration", text: "― 「大丈夫です」と笑う手首に、ノアが静かに指先を添える。" },
+      { text: "私に嘘をついても無駄ですよ。脈も、目の泳ぎ方も、全部わかってしまいますから。" },
+      { text: "……本当は、私も君を帰したくなくて嘘をついているんですけどね。内緒ですよ。" }
+    ],
+    night: [
+      { type: "narration", text: "― 照明を落とした診察室で、聴診器がひんやりと胸元に触れる。" },
+      { text: "悪い子ですね、まだ起きているんですか？おやすみ前の悪戯、付き合ってくれますか。" },
+      { text: "さあ、息を吸って、吐いて。いい子にできたら、ご褒美をあげましょうか。" }
     ]
-  },
-  {
-    id: "liar",
-    title: "嘘のうまい主治医",
-    desc: "少しだけ危うくて、それでも離さない距離感。",
-    lines: [
-      "私って、患者さんを安心させるための嘘がうまいんですよ。ご存じでしたか？",
-      "でもね、{name}。ひとつだけ嘘じゃないことがあります。",
-      "しんどいときにここを頼ってくれたら、私は絶対に追い返しません。約束しておきましょうね。"
-    ]
-  },
-  {
-    id: "mischief",
-    title: "おやすみ前の悪戯",
-    desc: "夜更かしを叱りながら寝かしつける短い話。",
-    lines: [
-      "……まだ画面、閉じないんですか？ 悪い子ですね。",
-      "じゃあ小さな悪戯をしましょう。起きたら一番に「よく寝た、えらい」って自分に言ってくださいね。",
-      "守れなかったら、明日の診察で少し長めにお説教しますから。……おやすみなさい、{name}。"
-    ]
-  }
-];
+  };
 
-function todayKey(offset = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-const DEFAULT_STATE = {
-  nickname: "きみ",
-  timeMode: "night",
-  rain: false,
-  sleepMode: false,
-  autoPace: true,
-  recentLines: [], // 連続重複防止用の直近履歴
-  chat: [],
-  moods: [],
-  promisesDate: todayKey(),
-  promises: [
-    { id: 1, text: "水を1杯飲む", done: false },
-    { id: 2, text: "肩を回す", done: false }
-  ],
-  sessions: {}
-};
-
-let state = loadState();
-let queue = [];
-let paceTimer = null;
-let selectedMood = "穏やか";
-let timerMode = "study";
-let timerMinutes = 25;
-let timerRemaining = 25 * 60;
-let timerInterval = null;
-let calmCount = 0;
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_STATE);
-    const merged = { ...structuredClone(DEFAULT_STATE), ...JSON.parse(raw) };
-    if (merged.promisesDate !== todayKey()) {
-      merged.promisesDate = todayKey();
-      merged.promises = (merged.promises || []).map(p => ({ ...p, done: false }));
-    }
-    return merged;
-  } catch {
-    return structuredClone(DEFAULT_STATE);
-  }
-}
-function saveState() { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state)); }
-const fmt = (t) => t.replaceAll("{name}", state.nickname || "きみ");
-
-/* 同じセリフを連続で言わない抽選 */
-function pickUnique(pool, keepRecent = 3) {
-  const candidates = pool.filter(line => !state.recentLines.includes(line));
-  const list = candidates.length > 0 ? candidates : pool.filter(line => line !== state.recentLines.at(-1));
-  const chosen = (list.length > 0 ? list : pool)[Math.floor(Math.random() * (list.length || pool.length))];
-  state.recentLines = [...state.recentLines.slice(-(keepRecent - 1)), chosen];
-  saveState();
-  return chosen;
-}
-
-function init() {
-  initRain();
-  applyVisuals();
-  updateClock();
-  setInterval(updateClock, 15000);
-  startGazeLoop();
-  renderSprite();
-  bindEvents();
-  renderChat();
-  renderMoods();
-  renderPromises();
-  renderChartAndReport();
-  renderStoryList();
-  initCalmGrid();
-  if (state.chat.length === 0) {
-    enqueue([pickUnique(POOLS.greeting[state.timeMode] || POOLS.greeting.night)]);
-  }
-}
-
-function updateClock() {
-  const now = new Date();
-  const w = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-  document.getElementById("dateText").textContent = `${now.getMonth() + 1}/${now.getDate()}`;
-  document.getElementById("weekdayText").textContent = w[now.getDay()];
-  document.getElementById("clockText").textContent =
-    `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-}
-
-function applyVisuals() {
-  document.body.dataset.time = state.timeMode;
-  document.body.dataset.rain = String(state.rain);
-  document.body.dataset.sleep = String(state.sleepMode);
-  const m = TIME_MODES.find(x => x.id === state.timeMode) || TIME_MODES[3];
-  document.getElementById("timeLabel").textContent = m.label;
-  document.getElementById("rainIcon").textContent = state.rain ? "☔" : m.icon;
-  document.getElementById("rainLabel").textContent = state.rain ? "雨" : "晴";
-}
-
-function initRain() {
-  const layer = document.getElementById("rainLayer");
-  layer.innerHTML = "";
-  for (let i = 0; i < 24; i++) {
-    const d = document.createElement("span");
-    d.className = "rain-drop";
-    d.style.left = `${Math.random() * 100}%`;
-    d.style.animationDuration = `${0.6 + Math.random() * 0.6}s`;
-    d.style.animationDelay = `${Math.random() * 1.4}s`;
-    layer.appendChild(d);
-  }
-}
-
-function renderSprite(gaze = "front") {
-  const img = document.getElementById("noahSpriteImg");
-  const svg = document.getElementById("noahSvgAvatar");
-  const src = CONFIG.SPRITES[gaze] || CONFIG.SPRITES.front;
-  if (src) { img.src = src; img.classList.remove("hidden"); svg.classList.add("hidden"); }
-  else { img.classList.add("hidden"); svg.classList.remove("hidden"); }
-}
-
-function startGazeLoop() {
-  const stage = document.getElementById("noahStage");
-  setInterval(() => {
-    const gaze = Math.random() < 0.4 ? "monitor" : "front";
-    stage.dataset.gaze = gaze;
-    renderSprite(gaze);
-  }, 6000);
-}
-
-function addMsg(role, text) {
-  state.chat.push({ role, text: fmt(text) });
-  if (state.chat.length > 100) state.chat = state.chat.slice(-100);
-  saveState();
-  renderChat();
-}
-
-function renderChat() {
-  const box = document.getElementById("chatLog");
-  box.innerHTML = state.chat.map(m => `<div class="msg ${m.role}">${escapeHtml(m.text)}</div>`).join("");
-  box.scrollTop = box.scrollHeight;
-  document.getElementById("paceToggleBtn").textContent = state.autoPace ? "自動(2秒)" : "タップ送";
-}
-
-function escapeHtml(s) {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function enqueue(lines, sysLabel = null) {
-  if (sysLabel) addMsg("system", sysLabel);
-  queue.push(...lines);
-  clearTimeout(paceTimer);
-  advanceQueue();
-}
-
-function advanceQueue() {
-  if (queue.length === 0) return;
-  addMsg("noah", queue.shift());
-  if (state.autoPace && queue.length > 0) paceTimer = setTimeout(advanceQueue, 2000);
-}
-
-function triggerGoodnight(userText = "おやすみ") {
-  addMsg("user", userText);
-  state.sleepMode = true;
-  applyVisuals();
-  saveState();
-  enqueue([pickUnique(POOLS.goodnight)]);
-}
-
-function renderMoods() {
-  const wrap = document.getElementById("moodHistory");
-  const rows = state.moods.slice(-3).reverse();
-  wrap.innerHTML = rows.length
-    ? rows.map(m => `<div>${m.mood}（${m.date}）${m.memo ? `：${escapeHtml(m.memo)}` : ""}</div>`).join("")
-    : "<div>まだ記録なし</div>";
-}
-
-function renderPromises() {
-  const ul = document.getElementById("promiseList");
-  document.getElementById("promiseResetHint").textContent = state.promisesDate;
-  ul.innerHTML = "";
-  state.promises.forEach(p => {
-    const li = document.createElement("li");
-    li.className = `promise-item ${p.done ? "done" : ""}`;
-    li.innerHTML = `<input type="checkbox" ${p.done ? "checked" : ""} /><span></span><button type="button">×</button>`;
-    li.querySelector("span").textContent = p.text;
-    li.querySelector("input").addEventListener("change", () => { p.done = !p.done; saveState(); renderPromises(); });
-    li.querySelector("button").addEventListener("click", () => { state.promises = state.promises.filter(x => x.id !== p.id); saveState(); renderPromises(); });
-    ul.appendChild(li);
-  });
-}
-
-function updateTimerUI() {
-  const m = String(Math.floor(timerRemaining / 60)).padStart(2, "0");
-  const s = String(timerRemaining % 60).padStart(2, "0");
-  document.getElementById("timerDisplay").textContent = `${m}:${s}`;
-  document.getElementById("timerStartBtn").textContent = timerInterval ? "一時停止" : "開始";
-}
-
-function recordSession(mode, min) {
-  const k = todayKey();
-  state.sessions[k] = state.sessions[k] || { study: 0, art: 0, exercise: 0 };
-  state.sessions[k][mode] = (state.sessions[k][mode] || 0) + min;
-  saveState();
-  renderChartAndReport();
-}
-
-function toggleTimer() {
-  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; updateTimerUI(); return; }
-  timerInterval = setInterval(() => {
-    timerRemaining--;
-    if (timerRemaining <= 0) {
-      clearInterval(timerInterval); timerInterval = null;
-      recordSession(timerMode, timerMinutes);
-      addMsg("noah", `お疲れ様です、{name}。${timerMinutes}分よくやり切りましたね、えらいですよ。`);
-      timerRemaining = timerMinutes * 60;
-    }
-    updateTimerUI();
-  }, 1000);
-  updateTimerUI();
-}
-
-function renderChartAndReport() {
-  const wrap = document.getElementById("weeklyChart");
-  wrap.innerHTML = "";
-  const days = [];
-  let max = 30, sum = { study: 0, art: 0, exercise: 0 };
-  for (let i = -6; i <= 0; i++) {
-    const k = todayKey(i);
-    const d = state.sessions[k] || { study: 0, art: 0, exercise: 0 };
-    max = Math.max(max, (d.study || 0) + (d.art || 0) + (d.exercise || 0));
-    sum.study += d.study || 0; sum.art += d.art || 0; sum.exercise += d.exercise || 0;
-    days.push({ lbl: k.slice(5).replace("-", "/"), ...d });
-  }
-  days.forEach(d => {
-    const col = document.createElement("div");
-    col.className = "bar-col";
-    col.innerHTML = `<div class="bar-stack">
-      <div class="seg-study" style="height:${((d.study || 0) / max) * 100}%"></div>
-      <div class="seg-art" style="height:${((d.art || 0) / max) * 100}%"></div>
-      <div class="seg-ex" style="height:${((d.exercise || 0) / max) * 100}%"></div>
-    </div><span class="bar-lbl">${d.lbl}</span>`;
-    wrap.appendChild(col);
-  });
-  const total = sum.study + sum.art + sum.exercise;
-  document.getElementById("weeklyReportText").textContent = fmt(
-    total === 0
-      ? "直近7日はまだ記録がこれからですね。まずは5分だけでも一緒にいきましょうね。"
-      : `直近7日の合計は${total}分（勉強${sum.study}・絵${sum.art}・運動${sum.exercise}）。ちゃんと積み上がっていますよ。`
-  );
-}
-
-function renderStoryList() {
-  const list = document.getElementById("storyList");
-  list.innerHTML = "";
-  STORIES.forEach(s => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "story-btn";
-    b.innerHTML = `<strong>${s.title}</strong><span>${s.desc}</span>`;
-    b.addEventListener("click", () => {
-      document.getElementById("storyModal").classList.add("hidden");
-      switchTab("chat");
-      enqueue(s.lines, s.title);
-    });
-    list.appendChild(b);
-  });
-}
-
-function initCalmGrid() {
-  const grid = document.getElementById("calmGrid");
-  grid.innerHTML = "";
-  for (let i = 0; i < 6; i++) {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "calm-orb";
-    b.addEventListener("click", () => {
-      if (!b.classList.contains("lit")) return;
-      calmCount++;
-      document.getElementById("calmCount").textContent = calmCount;
-      lightOrb(i);
-    });
-    grid.appendChild(b);
-  }
-  lightOrb(-1);
-}
-function lightOrb(prev) {
-  const orbs = [...document.querySelectorAll(".calm-orb")];
-  orbs.forEach(o => o.classList.remove("lit"));
-  let idx = Math.floor(Math.random() * orbs.length);
-  if (idx === prev) idx = (idx + 1) % orbs.length;
-  orbs[idx].classList.add("lit");
-}
-
-function switchTab(id) {
-  document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
-  document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `panel-${id}`));
-}
-
-function bindEvents() {
-  document.querySelectorAll(".mode-tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-  document.getElementById("timeCycleBtn").addEventListener("click", () => {
-    const i = TIME_MODES.findIndex(m => m.id === state.timeMode);
-    state.timeMode = TIME_MODES[(i + 1) % TIME_MODES.length].id;
-    applyVisuals(); saveState();
-  });
-  document.getElementById("rainToggleBtn").addEventListener("click", () => {
-    state.rain = !state.rain; applyVisuals(); saveState();
-  });
-  document.getElementById("noahStage").addEventListener("click", () => {
-    state.sleepMode = false; applyVisuals(); switchTab("chat");
-    enqueue([pickUnique(POOLS.talk)]);
-  });
-  document.getElementById("randomTalkBtn").addEventListener("click", () => enqueue([pickUnique(POOLS.talk)]));
-  document.getElementById("goodnightBtn").addEventListener("click", () => triggerGoodnight("おやすみ"));
-  document.getElementById("chatForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("chatInput");
-    const v = input.value.trim();
-    if (!v) return;
-    input.value = "";
-    if (v.includes("おやすみ") || v.includes("寝る")) triggerGoodnight(v);
-    else { addMsg("user", v); enqueue([pickUnique(POOLS.talk)]); }
-  });
-  document.getElementById("paceToggleBtn").addEventListener("click", () => {
-    state.autoPace = !state.autoPace; saveState(); renderChat();
-  });
-  document.getElementById("chatLog").addEventListener("click", () => {
-    if (!state.autoPace && queue.length > 0) advanceQueue();
-  });
-
-  document.getElementById("dateClipBtn").addEventListener("click", () => {
-    document.getElementById("nicknameInput").value = state.nickname;
-    document.getElementById("settingsModal").classList.remove("hidden");
-  });
-  document.getElementById("storyMenuBtn").addEventListener("click", () => document.getElementById("storyModal").classList.remove("hidden"));
-  document.getElementById("openCalmBtn").addEventListener("click", () => document.getElementById("calmModal").classList.remove("hidden"));
-  document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.close).classList.add("hidden")));
-
-  document.querySelectorAll(".mood-btn").forEach(b => b.addEventListener("click", () => {
-    selectedMood = b.dataset.mood;
-    document.querySelectorAll(".mood-btn").forEach(x => x.classList.toggle("selected", x === b));
-  }));
-  document.getElementById("saveMoodBtn").addEventListener("click", () => {
-    const memo = document.getElementById("moodMemoInput").value.trim();
+  function updateClockAndScene() {
     const now = new Date();
-    state.moods.push({ mood: selectedMood, memo, date: `${now.getMonth() + 1}/${now.getDate()}` });
-    document.getElementById("moodMemoInput").value = "";
-    saveState(); renderMoods();
-    addMsg("noah", `「${selectedMood}」ですね。カルテに控えておきましたよ、{name}。`);
-  });
-  document.getElementById("addPromiseBtn").addEventListener("click", () => {
-    const inp = document.getElementById("promiseInput");
-    if (!inp.value.trim()) return;
-    state.promises.push({ id: Date.now(), text: inp.value.trim(), done: false });
-    inp.value = ""; saveState(); renderPromises();
-  });
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    const weeks = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    $("dateYearMonth").textContent = `${y}.${m}`;
+    $("dateDayWeek").textContent = `${d} ${weeks[now.getDay()]}`;
+    $("liveClock").textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
-  document.querySelectorAll("#panel-timer .pill-btn[data-mode]").forEach(b => b.addEventListener("click", () => {
-    if (timerInterval) return;
-    timerMode = b.dataset.mode;
-    document.querySelectorAll("#panel-timer .pill-btn[data-mode]").forEach(x => x.classList.toggle("active", x === b));
-  }));
-  document.querySelectorAll("#timerPresets .pill-btn").forEach(b => b.addEventListener("click", () => {
-    if (timerInterval) return;
-    timerMinutes = Number(b.dataset.min); timerRemaining = timerMinutes * 60;
-    document.querySelectorAll("#timerPresets .pill-btn").forEach(x => x.classList.toggle("active", x === b));
-    updateTimerUI();
-  }));
-  document.getElementById("timerStartBtn").addEventListener("click", toggleTimer);
-  document.getElementById("timerResetBtn").addEventListener("click", () => {
-    clearInterval(timerInterval); timerInterval = null; timerRemaining = timerMinutes * 60; updateTimerUI();
-  });
+    const period = getPeriod();
+    document.body.classList.remove("time-morning", "time-day", "time-evening", "time-night");
+    document.body.classList.add(`time-${period}`);
+    $("timePeriodBadge").textContent = PERIOD_LABEL[period];
 
-  document.getElementById("saveNicknameBtn").addEventListener("click", () => {
-    state.nickname = document.getElementById("nicknameInput").value.trim() || "きみ";
-    saveState(); document.getElementById("settingsModal").classList.add("hidden");
-    addMsg("noah", "これからは「{name}」ですね。覚えましたよ。");
-  });
-  document.getElementById("exportJsonBtn").addEventListener("click", () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
-    a.download = `noah-clinic-${todayKey()}.json`; a.click();
-  });
-  document.getElementById("importJsonInput").addEventListener("change", (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const r = new FileReader();
-    r.onload = () => {
-      try {
-        state = { ...structuredClone(DEFAULT_STATE), ...JSON.parse(r.result) };
-        saveState(); applyVisuals(); renderChat(); renderMoods(); renderPromises(); renderChartAndReport();
-        document.getElementById("settingsModal").classList.add("hidden");
-      } catch { alert("JSONの読み込みに失敗しました。"); }
-    };
-    r.readAsText(f);
-  });
-  document.getElementById("clearChatBtn").addEventListener("click", () => {
-    state.chat = []; saveState(); enqueue([pickUnique(POOLS.greeting[state.timeMode] || POOLS.greeting.night)]);
-    document.getElementById("settingsModal").classList.add("hidden");
-  });
-}
+    document.body.classList.toggle("rain-on", !!state.rainMode);
+    $("rainToggleBtn").textContent = `雨: ${state.rainMode ? "ON" : "OFF"}`;
+    $("timeOverrideBtn").textContent = `時間: ${state.timeOverride === "auto" ? "自動" : PERIOD_LABEL[state.timeOverride]}`;
+  }
 
-init();
+  function pushMessage(text, type = "noah") {
+    state.chatHistory.push({ text, type, at: Date.now() });
+    if (state.chatHistory.length > 80) state.chatHistory.shift();
+    saveState();
+    renderChat();
+    lookAtUser();
+  }
+
+  function renderChat() {
+    const log = $("chatLog");
+    log.innerHTML = "";
+    state.chatHistory.forEach((msg) => {
+      const div = document.createElement("div");
+      div.className = `bubble ${msg.type === "narration" ? "narration" : ""}`;
+      div.textContent = msg.text;
+      log.appendChild(div);
+    });
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function lookAtUser() {
+    const head = $("noahHead");
+    head.classList.remove("looking-monitor");
+    clearTimeout(lookAtUser._t);
+    lookAtUser._t = setTimeout(() => head.classList.add("looking-monitor"), 6500);
+  }
+
+  function startBlinkLoop() {
+    setInterval(() => {
+      const eyes = $("noahEyes");
+      eyes.classList.add("blink");
+      setTimeout(() => eyes.classList.remove("blink"), 150);
+    }, 4200);
+  }
+
+  function enqueuePeriodConversation() {
+    const period = getPeriod();
+    const n = nameOf();
+    const greeting = GREETINGS[period](n);
+    const pool = PERIOD_LINES[period].map((line) => line.replaceAll("${n}", n));
+    const picked = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+    queue = [{ text: greeting, type: "noah" }, ...picked.map((t) => ({ text: t, type: "noah" }))];
+    advanceQueue(true);
+  }
+
+  function advanceQueue(forceFirst = false) {
+    clearTimeout(autoTimer);
+    if (queue.length > 0) {
+      const item = queue.shift();
+      pushMessage(item.text, item.type);
+      if (state.autoAdvance && queue.length > 0) {
+        autoTimer = setTimeout(() => advanceQueue(false), 2000);
+      }
+      return;
+    }
+    if (!forceFirst) {
+      const period = getPeriod();
+      const pool = PERIOD_LINES[period];
+      const line = pool[Math.floor(Math.random() * pool.length)].replaceAll("${n}", nameOf());
+      pushMessage(line, "noah");
+    }
+  }
+
+  function renderRecordTab() {
+    const list = $("moodHistoryList");
+    list.innerHTML = "";
+    const labels = { 5: "晴れ", 4: "良", 3: "普通", 2: "曇り", 1: "雨" };
+    state.moodLogs.slice(-6).reverse().forEach((m) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span>[${m.date} ${m.time}] <strong>${labels[m.mood] || m.mood}</strong> ${escapeHtml(m.memo || "")}</span>`;
+      list.appendChild(li);
+    });
+    renderPromiseList("todayPromiseList", state.todayPromises, "todayPromises");
+    renderPromiseList("tomorrowPromiseList", state.tomorrowPromises, "tomorrowPromises");
+  }
+
+  function renderPromiseList(elId, arr, key) {
+    const ul = $(elId);
+    ul.innerHTML = "";
+    arr.forEach((item, idx) => {
+      const li = document.createElement("li");
+      li.className = `promise-item ${item.done ? "done" : ""}`;
+      const span = document.createElement("span");
+      span.textContent = item.text;
+      span.style.cursor = "pointer";
+      span.addEventListener("click", () => {
+        item.done = !item.done;
+        saveState();
+        renderPromiseList(elId, arr, key);
+      });
+      const del = document.createElement("button");
+      del.className = "del-btn";
+      del.textContent = "×";
+      del.addEventListener("click", () => {
+        state[key].splice(idx, 1);
+        saveState();
+        renderPromiseList(elId, state[key], key);
+      });
+      li.append(span, del);
+      ul.appendChild(li);
+    });
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function updateTimerDisplay() {
+    const m = String(Math.floor(timerSeconds / 60)).padStart(2, "0");
+    const s = String(timerSeconds % 60).padStart(2, "0");
+    $("timerDisplay").textContent = `${m}:${s}`;
+  }
+
+  function renderReports() {
+    const chart = $("weeklyChart");
+    chart.innerHTML = "";
+    let totalStudy = 0, totalArt = 0, totalEx = 0;
+
+    for (let i = 6; i >= 0; i--) {
+      const k = todayKey(-i);
+      const log = state.workLogs[k] || { study: 0, art: 0, exercise: 0 };
+      totalStudy += log.study;
+      totalArt += log.art;
+      totalEx += log.exercise;
+      const sum = log.study + log.art + log.exercise;
+      const scale = Math.min(100, Math.round((sum / 90) * 100));
+
+      const col = document.createElement("div");
+      col.className = "bar-col";
+      const stack = document.createElement("div");
+      stack.className = "bar-stack";
+      stack.style.height = `${Math.max(6, scale)}%`;
+      if (log.study) { const seg = document.createElement("div"); seg.className = "seg-study"; seg.style.flex = log.study; stack.appendChild(seg); }
+      if (log.art) { const seg = document.createElement("div"); seg.className = "seg-art"; seg.style.flex = log.art; stack.appendChild(seg); }
+      if (log.exercise) { const seg = document.createElement("div"); seg.className = "seg-exercise"; seg.style.flex = log.exercise; stack.appendChild(seg); }
+
+      const lbl = document.createElement("span");
+      lbl.className = "bar-label";
+      lbl.textContent = k.slice(5);
+      col.append(stack, lbl);
+      chart.appendChild(col);
+    }
+
+    $("weeklyReportText").textContent =
+      `直近7日の記録：お勉強 ${totalStudy}分 / イラスト ${totalArt}分 / 運動 ${totalEx}分。${nameOf()}が積み上げた時間は、ちゃんとカルテに残っていますよ。`;
+
+    const wave = $("monthlyMoodChart");
+    wave.innerHTML = "";
+    const recent30 = state.moodLogs.slice(-30);
+    if (recent30.length === 0) {
+      $("monthlyReportText").textContent = "まだ1ヶ月分の気分記録がありません。記録・約束タブから残してみてくださいね。";
+      return;
+    }
+    let avg = 0;
+    recent30.forEach((m) => {
+      avg += m.mood;
+      const bar = document.createElement("div");
+      bar.className = "wave-bar";
+      bar.style.height = `${(m.mood / 5) * 100}%`;
+      wave.appendChild(bar);
+    });
+    avg = (avg / recent30.length).toFixed(1);
+    $("monthlyReportText").textContent =
+      `直近${recent30.length}件の気分平均は ${avg} / 5.0。波があっても構いません、揺れた日も私に診せてくださいね。`;
+  }
+
+  function initCalmBoard() {
+    const board = $("calmBoard");
+    board.innerHTML = "";
+    $("calmCount").textContent = state.calmCount;
+    for (let i = 0; i < 9; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `calm-orb ${i === activeOrbIndex ? "lit" : ""}`;
+      btn.addEventListener("click", () => {
+        if (i === activeOrbIndex) {
+          state.calmCount += 1;
+          $("calmCount").textContent = state.calmCount;
+          saveState();
+          let next = Math.floor(Math.random() * 9);
+          if (next === activeOrbIndex) next = (next + 1) % 9;
+          activeOrbIndex = next;
+          initCalmBoard();
+        }
+      });
+      board.appendChild(btn);
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(`tab-${btn.dataset.tab}`).classList.add("active");
+        if (btn.dataset.tab === "report") renderReports();
+      });
+    });
+
+    $("rainToggleBtn").addEventListener("click", () => {
+      state.rainMode = !state.rainMode;
+      saveState();
+      updateClockAndScene();
+    });
+
+    const cycle = ["auto", "morning", "day", "evening", "night"];
+    $("timeOverrideBtn").addEventListener("click", () => {
+      state.timeOverride = cycle[(cycle.indexOf(state.timeOverride) + 1) % cycle.length];
+      saveState();
+      updateClockAndScene();
+    });
+
+    $("paceToggleBtn").addEventListener("click", () => {
+      state.autoAdvance = !state.autoAdvance;
+      $("paceToggleBtn").textContent = `送り: ${state.autoAdvance ? "自動2秒" : "タップ"}`;
+      saveState();
+      if (!state.autoAdvance) clearTimeout(autoTimer);
+    });
+
+    $("nextLineBtn").addEventListener("click", () => advanceQueue(false));
+    $("noahSeat").addEventListener("click", () => advanceQueue(false));
+
+    $("goodnightBtn").addEventListener("click", () => {
+      queue = [
+        { text: `悪い子ですね、まだ起きているんですか？そろそろ照明を落としましょうね、${nameOf()}。`, type: "noah" },
+        { text: "さあ、息を吸って、吐いて。おやすみなさい、いい夢を。", type: "noah" }
+      ];
+      advanceQueue(true);
+    });
+
+    document.querySelectorAll(".cond-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lines = CONDITION_LINES[btn.dataset.condition] || [];
+        queue = lines.map((t) => ({ text: t, type: "noah" }));
+        document.querySelector('.tab-btn[data-tab="chat"]').click();
+        advanceQueue(true);
+      });
+    });
+
+    $("storyMenuBtn").addEventListener("click", () => $("storyModal").classList.remove("hidden"));
+    $("closeStoryBtn").addEventListener("click", () => $("storyModal").classList.add("hidden"));
+    document.querySelectorAll(".story-card-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const story = STORIES[btn.dataset.story] || [];
+        queue = story.map((s) => ({ text: s.text, type: s.type || "noah" }));
+        $("storyModal").classList.add("hidden");
+        document.querySelector('.tab-btn[data-tab="chat"]').click();
+        advanceQueue(true);
+      });
+    });
+
+    $("dateCardBtn").addEventListener("click", () => {
+      $("nicknameInput").value = state.nickname || "";
+      $("backupStatus").textContent = "";
+      $("settingsModal").classList.remove("hidden");
+    });
+    $("closeSettingsBtn").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
+    $("saveNicknameBtn").addEventListener("click", () => {
+      state.nickname = $("nicknameInput").value.trim() || "あなた";
+      saveState();
+      $("backupStatus").textContent = `${nameOf()}と呼ぶように設定しました。`;
+    });
+
+    $("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `noah-clinic-backup-${todayKey()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      $("backupStatus").textContent = "カルテ控えを書き出しました。";
+    });
+
+    $("importJsonInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          state = { ...defaultState(), ...JSON.parse(reader.result) };
+          saveState();
+          renderChat();
+          renderRecordTab();
+          updateClockAndScene();
+          $("backupStatus").textContent = "バックアップを読み込みました。";
+        } catch {
+          $("backupStatus").textContent = "JSONの読み込みに失敗しました。";
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.querySelectorAll(".mood-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".mood-btn").forEach((x) => x.classList.remove("selected"));
+        b.classList.add("selected");
+        selectedMood = Number(b.dataset.mood);
+      });
+    });
+
+    $("saveMoodBtn").addEventListener("click", () => {
+      const now = new Date();
+      state.moodLogs.push({
+        date: todayKey(),
+        time: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+        mood: selectedMood,
+        memo: $("moodMemoInput").value.trim()
+      });
+      $("moodMemoInput").value = "";
+      saveState();
+      renderRecordTab();
+    });
+
+    $("addTodayPromiseBtn").addEventListener("click", () => {
+      const v = $("todayPromiseInput").value.trim();
+      if (!v) return;
+      state.todayPromises.push({ id: Date.now(), text: v, done: false });
+      $("todayPromiseInput").value = "";
+      saveState();
+      renderRecordTab();
+    });
+
+    $("addTomorrowPromiseBtn").addEventListener("click", () => {
+      const v = $("tomorrowPromiseInput").value.trim();
+      if (!v) return;
+      state.tomorrowPromises.push({ id: Date.now(), text: v, done: false });
+      $("tomorrowPromiseInput").value = "";
+      saveState();
+      renderRecordTab();
+    });
+
+    document.querySelectorAll(".mode-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        timerMode = b.dataset.mode;
+      });
+    });
+
+    document.querySelectorAll(".preset-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        timerSeconds = Number(b.dataset.min) * 60;
+        updateTimerDisplay();
+      });
+    });
+
+    $("timerStartBtn").addEventListener("click", () => {
+      if (timerRunning) {
+        clearInterval(timerInterval);
+        timerRunning = false;
+        $("timerStartBtn").textContent = "再開";
+        return;
+      }
+      timerRunning = true;
+      $("timerStartBtn").textContent = "一時停止";
+      $("timerComment").textContent = `${nameOf()}、集中しているところを診ていますよ。`;
+      const initialMin = Math.max(1, Math.round(timerSeconds / 60));
+      timerInterval = setInterval(() => {
+        timerSeconds -= 1;
+        updateTimerDisplay();
+        if (timerSeconds <= 0) {
+          clearInterval(timerInterval);
+          timerRunning = false;
+          $("timerStartBtn").textContent = "スタート";
+          const k = todayKey();
+          state.workLogs[k] = state.workLogs[k] || { study: 0, art: 0, exercise: 0 };
+          state.workLogs[k][timerMode] += initialMin;
+          saveState();
+          $("timerComment").textContent = `偉いですよ、${nameOf()}。ちゃんと記録に残しておきましたからね。`;
+          pushMessage(`タイマーお疲れさまでした、${nameOf()}。偉いですよ、ご褒美をあげましょうか。`, "noah");
+        }
+      }, 1000);
+    });
+
+    $("timerResetBtn").addEventListener("click", () => {
+      clearInterval(timerInterval);
+      timerRunning = false;
+      $("timerStartBtn").textContent = "スタート";
+      const activePreset = document.querySelector(".preset-btn.active");
+      timerSeconds = (activePreset ? Number(activePreset.dataset.min) : 25) * 60;
+      updateTimerDisplay();
+    });
+  }
+
+  rolloverDailyPromises();
+  bindEvents();
+  updateClockAndScene();
+  renderChat();
+  renderRecordTab();
+  updateTimerDisplay();
+  initCalmBoard();
+  startBlinkLoop();
+  enqueuePeriodConversation();
+})();
