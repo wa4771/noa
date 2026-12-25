@@ -1,272 +1,32 @@
-
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="ノアの診察室" />
-  <title>ノアの診察室</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body class="time-night">
-  <div id="app" class="app-shell">
-    <!-- 上部ステータスエリア -->
-    <header class="top-bar">
-      <!-- 左：クリップ付き日付枠（タップで設定／バックアップ） -->
-      <button id="open-settings-btn" class="date-clip" type="button" aria-label="設定とバックアップを開く">
-        <span class="clip-metal" aria-hidden="true"></span>
-        <span id="date-weekday" class="date-weekday">FRI</span>
-        <span id="date-main" class="date-main">12/25</span>
-        <span class="date-sub">カルテ設定</span>
-      </button>
-
-      <!-- 右：天気＆時計パネル -->
-      <div class="weather-clock-panel">
-        <div class="weather-row">
-          <button id="toggle-rain-btn" class="weather-toggle" type="button" title="雨モード切り替え">
-            <span id="weather-icon">☀</span>
-            <span id="weather-label">晴れ</span>
-          </button>
-          <span id="time-period-badge" class="time-badge">夜</span>
-        </div>
-        <div id="clock-display" class="clock-display">20:00</div>
-      </div>
-    </header>
-
-    <!-- 中央：ノアの診察室シーン -->
-    <main class="room-stage" id="room-stage">
-      <!-- 背景窓＆時間帯・雨演出 -->
-      <div class="room-window">
-        <div class="window-sky"></div>
-        <div class="window-frame"></div>
-        <div id="rain-layer" class="rain-layer" aria-hidden="true"></div>
-      </div>
-
-      <!-- 壁・小物（白っぽい診察室） -->
-      <div class="room-wall-decor" aria-hidden="true">
-        <div class="wall-board"></div>
-        <div class="wall-shelf"></div>
-      </div>
-
-      <!-- 診察デスク・モニター -->
-      <div class="desk-layer" aria-hidden="true">
-        <div class="monitor">
-          <div class="monitor-screen">
-            <div class="monitor-line"></div>
-            <div class="monitor-line short"></div>
-            <div class="monitor-wave"></div>
-          </div>
-          <div class="monitor-stand"></div>
-        </div>
-        <div class="desk-top"></div>
-      </div>
-
-      <!-- ノア表示エリア（将来PNG差し替え時は img.noah-custom-img の display を切替） -->
-      <button id="noah-tap-area" class="noah-container" type="button" aria-label="ノアに話しかける">
-        <div id="noah-sprite" class="noah-sprite is-looking-user">
-          <!-- PNG差し替え用スロット -->
-          <img id="noah-custom-img" class="noah-custom-img hidden" src="" alt="ノア" />
-
-          <!-- 簡易CSS/HTML表現のノア（椅子に座ったまま呼吸・まばたき・視線移動） -->
-          <div class="noah-css-avatar" aria-hidden="true">
-            <div class="noah-chair-back"></div>
-            <div class="noah-body">
-              <div class="noah-coat-left"></div>
-              <div class="noah-coat-right"></div>
-              <div class="noah-turtle"></div>
-              <div class="noah-tie"></div>
-              <div class="noah-stethoscope"></div>
-            </div>
-            <div class="noah-head">
-              <div class="noah-hair-back"></div>
-              <div class="noah-face">
-                <div class="noah-eyebrow left"></div>
-                <div class="noah-eyebrow right"></div>
-                <div class="noah-eye left"><span class="pupil"></span></div>
-                <div class="noah-eye right"><span class="pupil"></span></div>
-                <div class="noah-mouth"></div>
-                <div class="noah-earring"></div>
-              </div>
-              <div class="noah-bangs"></div>
-            </div>
-          </div>
-        </div>
-      </button>
-
-      <!-- 状態ショートカット＆吹き出しヒント -->
-      <div class="room-quick-bar">
-        <button class="cond-pill" data-condition="good" type="button">調子◎</button>
-        <button class="cond-pill" data-condition="period" type="button">生理</button>
-        <button class="cond-pill" data-condition="sick" type="button">体調△</button>
-        <button class="cond-pill" data-condition="low" type="button">メンタル↓</button>
-      </div>
-    </main>
-
-    <!-- 下部：バインダー／カルテ風エリア -->
-    <section class="chart-binder">
-      <!-- タブ切替 -->
-      <nav class="binder-tabs" role="tablist">
-        <button class="tab-btn active" data-tab="chat" role="tab" type="button">診察</button>
-        <button class="tab-btn" data-tab="record" role="tab" type="button">カルテ</button>
-        <button class="tab-btn" data-tab="timer" role="tab" type="button">タイマー</button>
-        <button class="tab-btn" data-tab="reset" role="tab" type="button">リセット</button>
-        <button class="tab-btn" data-tab="report" role="tab" type="button">レポート</button>
-      </nav>
-
-      <!-- パネル中身（ここだけ内部スクロール） -->
-      <div class="binder-content">
-        <!-- 1. 診察（チャット＆サイドストーリー） -->
-        <div id="tab-chat" class="tab-panel active">
-          <div id="chat-log" class="chat-log" aria-live="polite"></div>
-          <div class="chat-actions">
-            <button id="talk-next-btn" class="primary-btn" type="button">話しかける</button>
-            <button id="side-story-btn" class="ghost-btn" type="button">長話</button>
-            <button id="goodnight-btn" class="ghost-btn" type="button">おやすみ</button>
-          </div>
-        </div>
-
-        <!-- 2. カルテ（気分記録・今日の小さな約束／明日の小さな約束） -->
-        <div id="tab-record" class="tab-panel">
-          <div class="card">
-            <h3>いまの気分記録</h3>
-            <div class="mood-row">
-              <button class="mood-btn" data-mood="5" type="button">☀ 穏やか</button>
-              <button class="mood-btn" data-mood="4" type="button">🙂 良い</button>
-              <button class="mood-btn" data-mood="3" type="button">☁ 普通</button>
-              <button class="mood-btn" data-mood="2" type="button">🌧 疲れ</button>
-              <button class="mood-btn" data-mood="1" type="button">🌙 しんどい</button>
-            </div>
-            <div class="inline-form">
-              <input id="mood-memo-input" type="text" placeholder="ひとことメモ（任意）" maxlength="80" />
-              <button id="save-mood-btn" class="primary-btn small" type="button">記録</button>
-            </div>
-            <ul id="mood-history-list" class="record-list"></ul>
-          </div>
-
-          <div class="card">
-            <h3>今日の小さな約束</h3>
-            <div class="inline-form">
-              <input id="today-promise-input" type="text" placeholder="今日の約束を追加…" maxlength="50" />
-              <button id="add-today-promise-btn" class="primary-btn small" type="button">追加</button>
-            </div>
-            <ul id="today-promise-list" class="check-list"></ul>
-          </div>
-
-          <div class="card">
-            <h3>明日の小さな約束（翌日へ自動引継）</h3>
-            <div class="inline-form">
-              <input id="tomorrow-promise-input" type="text" placeholder="明日の自分に渡す約束…" maxlength="50" />
-              <button id="add-tomorrow-promise-btn" class="primary-btn small" type="button">追加</button>
-            </div>
-            <ul id="tomorrow-promise-list" class="check-list"></ul>
-          </div>
-        </div>
-
-        <!-- 3. タイマー（お勉強／イラスト制作／運動） -->
-        <div id="tab-timer" class="tab-panel">
-          <div class="card timer-card">
-            <div class="timer-modes">
-              <button class="mode-btn active" data-mode="study" type="button">お勉強</button>
-              <button class="mode-btn" data-mode="art" type="button">イラスト制作</button>
-              <button class="mode-btn" data-mode="exercise" type="button">運動</button>
-            </div>
-
-            <div class="timer-presets">
-              <button class="preset-btn" data-min="5" type="button">5分</button>
-              <button class="preset-btn active" data-min="15" type="button">15分</button>
-              <button class="preset-btn" data-min="25" type="button">25分</button>
-              <button class="preset-btn" data-min="45" type="button">45分</button>
-            </div>
-
-            <div id="timer-display" class="timer-display">15:00</div>
-            <div id="timer-status" class="timer-status">準備できていますよ。</div>
-
-            <div class="timer-controls">
-              <button id="timer-start-btn" class="primary-btn" type="button">開始</button>
-              <button id="timer-pause-btn" class="ghost-btn" type="button">一時停止</button>
-              <button id="timer-finish-btn" class="ghost-btn" type="button">終了して記録</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 4. 気持ちリセット（鎮静）ミニゲーム -->
-        <div id="tab-reset" class="tab-panel">
-          <div class="card reset-card">
-            <h3>タッチリセット</h3>
-            <p class="reset-lead">考えなくて大丈夫。光った丸を、ゆっくり押すだけですよ。</p>
-            <div id="reset-board" class="reset-board"></div>
-            <div class="reset-footer">
-              <span>深呼吸の回数：<strong id="reset-count">0</strong></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 5. レポート（7日グラフ・週次レポート・1ヶ月メンタルの波） -->
-        <div id="tab-report" class="tab-panel">
-          <div class="card">
-            <h3>直近7日の積み上げ（分）</h3>
-            <div class="legend-row">
-              <span class="legend-item"><i class="dot study"></i>お勉強</span>
-              <span class="legend-item"><i class="dot art"></i>イラスト</span>
-              <span class="legend-item"><i class="dot exercise"></i>運動</span>
-            </div>
-            <div id="weekly-chart" class="weekly-chart"></div>
-          </div>
-
-          <div class="card">
-            <h3>週次レポート</h3>
-            <div id="weekly-report-text" class="report-box"></div>
-          </div>
-
-          <div class="card">
-            <h3>1ヶ月メンタルの波</h3>
-            <div id="monthly-mood-chart" class="monthly-mood-chart"></div>
-            <div id="monthly-mood-summary" class="report-box"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <!-- 設定／バックアップ モーダル -->
-  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="modal-backdrop" id="close-settings-backdrop"></div>
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h2 id="settings-title">カルテ設定・バックアップ</h2>
-        <button id="close-settings-btn" class="icon-close" type="button" aria-label="閉じる">×</button>
-      </div>
-
-      <div class="modal-body">
-        <label class="field-label" for="nickname-input">呼んでほしいニックネーム（◯◯さん）</label>
-        <div class="inline-form">
-          <input id="nickname-input" type="text" placeholder="例：あかり" maxlength="20" />
-          <button id="save-nickname-btn" class="primary-btn small" type="button">保存</button>
-        </div>
-
-        <label class="field-label" for="custom-img-input">ノアの差し替え画像パス（任意）</label>
-        <div class="inline-form">
-          <input id="custom-img-input" type="text" placeholder="例：assets/noah.png" />
-          <button id="save-img-btn" class="ghost-btn small" type="button">適用</button>
-        </div>
-
-        <hr class="divider" />
-
-        <div class="backup-actions">
-          <button id="export-json-btn" class="primary-btn" type="button">JSON書き出し（保存）</button>
-          <label class="ghost-btn file-label">
-            JSON読み込み（復元）
-            <input id="import-json-input" type="file" accept="application/json" hidden />
-          </label>
-        </div>
-
-        <button id="clear-data-btn" class="danger-link" type="button">全データを初期化する</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="app.js"></script>
-</body>
-</html>
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ノアの診察室">
+<title>ノアの診察室</title><link rel="stylesheet" href="styles.css"></head><body>
+<header><button class="clip" data-open="set"><span id="date"></span><small>設定</small></button>
+<button class="panel" id="wx"><b id="clock"></b><span id="weather"></span></button></header>
+<main id="scene"><div class="win"><i class="rain"></i></div><div class="chair"></div>
+<div id="noah" role="button" aria-label="ノアに話しかける">
+<svg viewBox="0 0 200 220"><g class="breath">
+<path d="M34 220Q38 156 76 140L100 150L124 140Q162 156 166 220Z" fill="#fff" stroke="#2b2430" stroke-width="3"/>
+<path d="M82 136H118L112 196L100 220L88 196Z" fill="#232028"/><path d="M97 152h6l5 42-8 11-8-11Z" fill="#8c1f36"/>
+<path d="M78 139L90 160L78 164L88 174L100 218L66 180L74 171L62 164ZM122 139L110 160L122 164L112 174L100 218L134 180L126 171L138 164Z" fill="#fff" stroke="#2b2430" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M72 150C58 190 76 204 90 196M128 150Q142 170 132 188" stroke="#7d8a9b" stroke-width="3.5" fill="none"/><circle cx="131" cy="192" r="6" fill="#c3ccd6" stroke="#697586" stroke-width="2"/>
+<g class="head"><path d="M62 90Q52 130 68 142L82 126ZM138 90Q150 130 132 142L118 126Z" fill="#231a1b"/>
+<path d="M56 84C56 38 144 38 144 84C144 120 122 138 100 138S56 120 56 84Z" fill="#fbe6da" stroke="#2b2430" stroke-width="2.5"/>
+<g class="face"><g class="eyes"><path d="M71 93q10-4 20 0M110 93q10-4 20 0" stroke="#231a1b" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M77 93q0 12 8 10t5-11ZM115 93q0 12 8 10t5-11Z" fill="#a30f2d"/></g>
+<path d="M93 119q8 4 15-1" stroke="#9a5a5a" stroke-width="2" fill="none" stroke-linecap="round"/></g>
+<circle cx="57" cy="107" r="3.5" fill="#d8b45a"/>
+<path d="M46 108L52 70Q62 34 98 36Q116 22 138 40Q158 56 156 82L164 98Q146 96 134 86L140 104Q122 88 104 80Q98 98 103 116Q84 100 76 74Q66 90 66 112L60 100L58 122Z" fill="#231a1b"/>
+<path d="M96 46Q128 48 146 76" stroke="#5a454b" stroke-width="3" fill="none" stroke-linecap="round"/></g></g></svg></div>
+<div class="monitor">♥︎ ﹏﹏</div><div class="desk"><i></i></div></main>
+<section id="karte"><nav></nav><div id="body">
+<div data-tab="chat" class="tab"><div id="log"></div><div class="row chips"></div></div>
+<div data-tab="rec" class="tab" hidden><div class="row" id="moods"></div><div class="row"><input id="memo" placeholder="ひとことメモ"><button id="saveMood">記録する</button></div><ul id="records"></ul></div>
+<div data-tab="todo" class="tab" hidden></div>
+<div data-tab="time" class="tab" hidden><div class="row" id="kinds"></div><div class="row" id="mins"></div><p id="left">25:00</p><div class="row"><button id="start">はじめる</button></div></div>
+<div data-tab="report" class="tab" hidden></div>
+<div data-tab="reset" class="tab" hidden><button id="orb" aria-label="光るボタン"></button></div>
+</div></section>
+<dialog id="set"><h2>設定とバックアップ</h2><label>呼び名<input id="nick" maxlength="12"></label>
+<button id="exp">バックアップを書き出す</button><label>読み込む<input id="imp" type="file" accept=".json"></label><button data-close>閉じる</button></dialog>
+<script src="app.js"></script></body></html>

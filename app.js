@@ -1,738 +1,107 @@
-(() => {
-  const STORAGE_KEY = "noah_clinic_v1";
+'use strict';
+const $=s=>document.querySelector(s), KEY='noah-v1';
+const day=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S={nick:'あなた',weather:0,chat:[],moods:[],today:[],tomorrow:[],date:day(),work:[],timer:null};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('保存できませんでした。バックアップを書き出してください')}};
+
+/* ===== セリフ集：ここに行を足せば増えます。{n}=名前さん、/ =吹き出しの区切り ===== */
+const OPEN={
+morning:['おはようございます。/よく眠れましたか？','おはようございます。/今日の予定はいかがですか？'],
+day:['お昼休憩の時間ですね。/午後に向けて体力を温存しましょうね。','こんにちは、{n}。/お昼はもう食べましたか？'],
+eve:['夕方ですね、{n}。/少し肩の力を抜きましょうね。','おや、{n}。/そろそろ疲れが出る頃だと思いますけど、休みましょうね。'],
+night:['おかえりなさい。/ひと段落着いたようですね。/さあ、診察をはじめましょう。','こんばんは、{n}。/今日は1日過ごしてみて、どうでしたか？']};
+const TALK={
+morning:['きちんと起きられましたね。/偉いですよ。','まずはお水を一杯。/私が見ていますから、飲みましょうね。','朝ごはん、少しでいいので食べましょうね。','カーテンは開けましたか？/光を浴びると目が覚めますよ。','まだ眠そうですね。/…ふふ、可愛い顔をしていますよ。','今日の約束は一つだけでも十分ですよ。','伸びをしましょうか。/はい、ぐーっと。/上手ですね。','忘れ物はないと思いますけど、もう一度だけ確認しましょうね。','行きたくない朝もありますよね。/まずは着替えるところまでにしましょうね。','今日も帰ってきたら、お話を聞かせてくださいね。'],
+day:['座りっぱなしだと思いますけど、少し立ちましょうね。','目が疲れていませんか？/20秒だけ遠くを見ましょうね。','お水、足りていますか？','午前中の{n}、ちゃんと頑張りましたね。','眠いときは15分だけ目を閉じましょうね。','私の昼食ですか？/…コーヒーです。/叱らないでくださいよ。','午後は簡単なことから始めましょうね。','甘いものが欲しい顔ですね。/少しだけですよ？','深呼吸をひとつ。/吸って、吐いて。/いい子ですね。','無理に笑わなくていいんですよ。/ここでは休んでいてください。'],
+night:['{n}が頑張っているのは、私が記録していますから。/結果はおまけみたいなものですよ。','夕ご飯は食べましたか？','お風呂で温まってきましょうね。/待っていますから。','いい傾向ですね。/ご褒美をあげましょうか。','できなかったことより、できたことを一つ教えてくださいね。','君は少し乱暴な人ですね。/少しぐらい自分に優しくなさい？','画面の明るさ、少し下げましょうね。','もう少し起きていたいんですか？/…仕方ないですね。/少しだけですよ。','明日の約束は、軽めにしておきましょうね。','眠るまでが診察です。/なんて、私が離れがたいだけかもしれません。']};
+TALK.eve=TALK.day.slice(0,3).concat(TALK.night.slice(0,5));
+const CARE={
+'調子がいい':['いい顔をしていますね。/私まで嬉しくなります。','その調子です。/でも張り切りすぎないようにしましょうね。','偉いですよ、{n}。/今日のいいこと、聞かせてください。'],
+'生理':['お腹を温めて、楽な姿勢になりましょうね。','今日は予定を半分にしていいですよ。/主治医の指示です。','痛みがいつもより強いときは、我慢せず婦人科で診てもらいましょうね。'],
+'体調不良':['熱はありませんか？/まず測ってみましょうね。','水分をとって、横になりましょうね。','つらさが強いときや長引くときは、病院へ行きましょうね。/約束ですよ。'],
+'心がつらい':['大丈夫、私がいますからね。/息を吸って、吐いて。','君にはそんな悲しそうな顔をして欲しくはないのだけど…。/無理に話さなくていいですよ。','一人で抱えきれないときは、身近な人や相談窓口にも頼ってくださいね。/画面の中の私だけでは、手を握れませんから。']};
+const STORY=[
+['雨の夜の閉院後','看板の灯りは消しました。/雨が強いですね、{n}。/患者さんの時間はおしまいです。/ですから今は、ただの私として隣にいますね。/傘ですか？/一本しかないんです。/…本当ですよ。/ですから、もう少し雨宿りしていきなさい。'],
+['インクのついた手','おや、手を見せてください。/インクがついていますよ。/たくさん描いていたんですね。/拭きますから、じっとしていましょうね。/この手が作るもの、私は好きですよ。/上手く描けない日の線も、ちゃんと君の線です。'],
+['嘘のうまい主治医','私は嘘がうまいんです。/「待っていませんでしたよ」とか。/「コーヒーは一杯だけです」とか。/でも{n}の記録には嘘を書きません。/頑張った、と書いてあります。/…それから余白に、会えて嬉しい、とも。'],
+['おやすみ前の悪戯','目を閉じてください。/いいから、ほら。/……。/はい、額に絆創膏を貼る真似です。/怪我？していませんよ。/「よく頑張りました」の印です。/ふふ、拗ねないで。おやすみなさい。']];
+
+const band=()=>{const h=new Date().getHours();return h>=5&&h<12?'morning':h>=12&&h<17?'day':h>=17&&h<18?'eve':'night'};
+const pick=a=>a[Math.random()*a.length|0];
+let busy=false,taps=0,story=0;
+function bubble(t,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=t;$('#log').append(d);$('#log').scrollTop=1e9}
+function add(t,me){bubble(t,me);S.chat=S.chat.concat({t,me}).slice(-100);save()}
+function say(text){if(busy)return;busy=true;$('#scene').classList.remove('working');
+ const q=text.replaceAll('{n}',S.nick+'さん').split('/');
+ (function next(){add(q.shift());if(q.length)setTimeout(next,900);else{busy=false;setTimeout(()=>{if(!busy)$('#scene').classList.add('working')},6000)}})()}
+function talk(){if(busy)return;taps++;if(taps%4==0||(taps>2&&Math.random()<.15)){const s=STORY[story++%STORY.length];say(`（${s[0]}）/`+s[1])}else say(pick(TALK[band()]))}
+$('#noah').onclick=talk;
+const chips=$('[data-tab=chat] .chips');
+['もっと話して',...Object.keys(CARE)].forEach(k=>{const b=document.createElement('button');b.textContent=k;chips.append(b);b.onclick=()=>{if(busy)return;add(k,true);CARE[k]?say(pick(CARE[k])):talk()}});
+
+function tick(){const d=new Date();
+ if(S.date!==day()){S.today=S.tomorrow.map(x=>({...x,done:false}));S.tomorrow=[];S.date=day();save();todos()}
+ $('#date').textContent=`${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
+ $('#clock').textContent=`${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+ $('#weather').textContent=['晴れ','くもり','雨'][S.weather];
+ $('#scene').classList.remove('morning','day','eve','night','rainy');$('#scene').classList.add(band());if(S.weather==2)$('#scene').classList.add('rainy');
+ timerTick()}
+$('#wx').onclick=()=>{S.weather=(S.weather+1)%3;save();tick()};
+
+function todos(){const el=$('[data-tab=todo]');el.innerHTML=[['today','今日の小さな約束'],['tomorrow','明日の小さな約束']].map(([k,n])=>`<h3>${n}</h3><div class="row"><input data-in="${k}"><button data-add="${k}">追加</button></div><ul>${S[k].map((x,i)=>`<li><label><input type="checkbox" data-k="${k}" data-i="${i}" ${x.done?'checked':''}> ${esc(x.t)}</label><button data-del="${k}" data-i="${i}">削除</button></li>`).join('')}</ul>`).join('')}
+$('[data-tab=todo]').onclick=e=>{const d=e.target.dataset;
+ if(d.add){const t=$(`[data-in=${d.add}]`).value.trim();if(!t)return;S[d.add].push({t,done:false})}
+ else if(d.del)S[d.del].splice(d.i,1);else if(d.k)S[d.k][d.i].done=e.target.checked;else return;save();todos()};
+
+const MOODS=['つらい','しんどい','ふつう','いい','最高'];let mood=3;
+function moods(){$('#moods').innerHTML=MOODS.map((m,i)=>`<button data-i="${i+1}" class="${mood==i+1?'on':''}">${m}</button>`).join('');
+ $('#records').innerHTML=S.moods.slice().reverse().map(r=>`<li><span>${new Date(r.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}　${MOODS[r.m-1]}<br>${esc(r.memo)}</span></li>`).join('')}
+$('#moods').onclick=e=>{if(e.target.dataset.i){mood=+e.target.dataset.i;moods()}};
+$('#saveMood').onclick=()=>{S.moods.push({at:Date.now(),m:mood,memo:$('#memo').value});$('#memo').value='';save();moods()};
+
+const KINDS=['勉強','イラスト','運動'];let kind=0,min=25,ac;
+const fmt=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+function pickers(){const t=S.timer;if(t){kind=t.kind;min=t.min}
+ $('#kinds').innerHTML=KINDS.map((k,i)=>`<button data-i="${i}" class="${i==kind?'on':''}">${k}</button>`).join('');
+ $('#mins').innerHTML=[5,15,25,45,60].map(m=>`<button data-m="${m}" class="${m==min?'on':''}">${m}分</button>`).join('');
+ $('#start').textContent=t?'おわって記録する':'はじめる';if(!t)$('#left').textContent=fmt(min*60)}
+$('#kinds').onclick=e=>{if(!S.timer&&e.target.dataset.i){kind=+e.target.dataset.i;pickers()}};
+$('#mins').onclick=e=>{if(!S.timer&&e.target.dataset.m){min=+e.target.dataset.m;pickers()}};
+function beep(){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.4)}
+function timerTick(){const t=S.timer;if(!t)return;const s=Math.floor((Date.now()-t.from)/1000),r=t.min*60-s;
+ $('#left').textContent=r>0?fmt(r):'延長 +'+fmt(-r);
+ if(r<=0&&!t.rang){t.rang=true;save();beep();say(pick(['時間です。/よく頑張りましたね、{n}。','お疲れさまでした。/偉いですよ。/続けるなら、それも記録しておきますね。']))}}
+$('#start').onclick=()=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+ if(S.timer){const s=Math.round((Date.now()-S.timer.from)/1000);if(s>=60)S.work.push({d:day(),kind:S.timer.kind,sec:s});S.timer=null}else S.timer={from:Date.now(),kind,min};save();pickers();timerTick()};
+
+function report(){const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d});
+ const sum=(d,k)=>Math.round(S.work.filter(w=>w.d==d&&w.kind==k).reduce((a,w)=>a+w.sec,0)/60);
+ const tot=KINDS.map((_,k)=>days.reduce((a,d)=>a+sum(day(d),k),0));
+ const max=Math.max(60,...days.map(d=>KINDS.reduce((a,_,k)=>a+sum(day(d),k),0)));
+ const from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-29);
+ const m=S.moods.filter(r=>r.at>=+from),avg=a=>a.reduce((x,r)=>x+r.m,0)/a.length;
+ const byDay={};m.forEach(r=>(byDay[day(new Date(r.at))]??=[]).push(r));
+ const pts=Object.entries(byDay).map(([d,a])=>`<circle cx="${Math.round((new Date(d+'T00:00')-from)/864e5)*10+5}" cy="${55-avg(a)*10}" r="4" fill="#8c1f36"/>`).join('');
+ $('[data-tab=report]').innerHTML=`<h3>直近7日（青：勉強　赤：イラスト　緑：運動）</h3><div class="bars">${days.map(d=>`<div>${KINDS.map((_,k)=>`<i class="k${k}" style="height:${sum(day(d),k)/max*85}%"></i>`).join('')}${d.getDate()}日</div>`).join('')}</div>
+ <p>今週は${KINDS.map((k,i)=>k+tot[i]+'分').join('、')}でした。${tot.some(x=>x)?'ちゃんと積み重ねていますね。偉いですよ。':'これから一緒に、5分だけ始めましょうね。'}</p>
+ <h3>1ヶ月の心の波（上ほど元気）</h3><svg viewBox="0 0 300 60" width="100%">${pts}</svg>
+ <p>${m.length?`記録${m.length}回。${MOODS.map((n,i)=>n+m.filter(r=>r.m==i+1).length+'回').join('、')}。平均は「${MOODS[Math.round(avg(m))-1]}」寄りです。`:'気分を記録すると、ここに波が出ます。'}</p>`}
+
+const TABS={chat:'診察',rec:'カルテ',todo:'約束',time:'タイマー',report:'週次',reset:'鎮静'};
+$('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('');
+function show(t){document.querySelectorAll('.tab').forEach(e=>e.hidden=e.dataset.tab!=t);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));if(t=='report')report()}
+$('nav').onclick=e=>e.target.dataset.t&&show(e.target.dataset.t);
+let soft=0;$('#orb').onclick=()=>{$('#orb').style.filter=`hue-rotate(${++soft*25}deg)`};
+
+document.querySelector('[data-open]').onclick=()=>{$('#nick').value=S.nick;$('#set').showModal()};
+$('[data-close]').onclick=()=>$('#set').close();
+$('#nick').onchange=e=>{S.nick=e.target.value.trim()||'あなた';save()};
+$('#exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`noah-${day()}.json`;a.click()};
+$('#imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!['chat','moods','today','tomorrow','work'].every(k=>Array.isArray(d[k])))throw 0;S=d;save();location.reload()}catch(x){alert('このファイルは読み込めませんでした')}};
 
-  const DEFAULT_STATE = {
-    nickname: "あかり",
-    customImg: "",
-    rainMode: false,
-    condition: "normal", // normal | good | period | sick | low
-    lastOpenedDate: "",
-    lastGreetedPeriod: "",
-    chatLog: [],
-    moods: [], // { id, date, time, score, memo }
-    todayPromises: [], // { id, text, done }
-    tomorrowPromises: [], // { id, text, done }
-    workLogs: {}, // "YYYY-MM-DD": { study: min, art: min, exercise: min }
-    resetCount: 0,
-    storyIndex: 0
-  };
+/* assets/noah.png を置くと自前イラストに差し替わります */
+const img=new Image();img.onload=()=>$('#noah').replaceChildren(img);img.alt='ノア';img.src='assets/noah.png';
 
-  let state = loadState();
-  let selectedMoodScore = 3;
-
-  // タイマー状態
-  let timerMode = "study";
-  let timerPresetMin = 15;
-  let timerRemainingSec = 15 * 60;
-  let timerElapsedSec = 0;
-  let timerRunning = false;
-  let timerOvertime = false;
-  let timerInterval = null;
-
-  // 視線・ミニゲーム
-  let gazeInterval = null;
-  let litOrbIndex = 4;
-
-  // ---------------- ユーティリティ ----------------
-  function pad2(n) {
-    return String(n).padStart(2, "0");
-  }
-
-  function getDateKey(d = new Date()) {
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  }
-
-  function getTimePeriod(hour = new Date().getHours()) {
-    if (hour >= 5 && hour <= 11) return "morning";
-    if (hour >= 12 && hour <= 16) return "day";
-    if (hour >= 17 && hour <= 17) return "evening";
-    return "night";
-  }
-
-  function getPeriodLabel(period) {
-    return { morning: "朝", day: "昼", evening: "夕", night: "夜" }[period] || "夜";
-  }
-
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.warn("保存に失敗しました", e);
-    }
-  }
-
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return structuredClone(DEFAULT_STATE);
-      return { ...structuredClone(DEFAULT_STATE), ...JSON.parse(raw) };
-    } catch {
-      return structuredClone(DEFAULT_STATE);
-    }
-  }
-
-  function formatName(text) {
-    const name = (state.nickname || "あなた").trim();
-    return text.replaceAll("{name}", name);
-  }
-
-  function pickRandom(arr) {
-    return arr[Math.floor(Math.random() * arr.length)];
-  }
-
-  // 短い終了音（Web Audio API）
-  function playChime() {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(660, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.16);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.46);
-    } catch {}
-  }
-
-  // ---------------- シナリオプール ----------------
-  const DIALOGUES = {
-    morning: {
-      greetings: [
-        ["おはようございます。よく眠れましたか？", "良かった、きちんと起きられましたね。偉いですよ。"],
-        ["おはようございます。今日の予定はいかがですか？", "無理のないペースでいきましょうね。"]
-      ],
-      pool: [
-        ["朝の光が入ってきましたね。", "まずはお水を一口飲んでから始めましょう。"],
-        ["寝癖、少しついてますよ。", "……ほら、直してあげますから動かないで。"],
-        ["{name}さんが起きるのを待っていましたよ。", "朝ごはん、ちゃんと食べられそうですか？"],
-        ["眠気が残っているみたいですね。", "深呼吸をひとつしたら、今日の約束を確認しましょう。"],
-        ["冷えますから、羽織るものを忘れないでくださいね。", "体調管理も主治医の管轄ですから。"],
-        ["今日の診察室は少し静かですね。", "あなたの声が聞こえると、ほっとします。"],
-        ["焦らなくて大丈夫ですよ。", "午前中は小さなことから片付けていきましょう。"],
-        ["目元、少し疲れてますね。", "無理そうなら、今日は短めのタイマーにしましょう。"],
-        ["{name}さんのペース、ちゃんと記録しておきます。", "起きてくれただけで、もう十分偉いですよ。"],
-        ["さあ、今日のカルテを開きましょうか。", "まずは一言だけでも教えてくださいね。"]
-      ]
-    },
-    day: {
-      greetings: [
-        ["お昼休憩の時間ですね。", "午後に向けて体力を温存しましょうね。"],
-        ["ちょうどいい時間に来ましたね。", "画面から目を離して、少し肩を回しましょう。"]
-      ],
-      pool: [
-        ["午前中、よく頑張りましたね。", "午後は糖分か温かい飲み物を摂っておきましょう。"],
-        ["集中しすぎると呼吸が浅くなりますよ。", "今ここで、ゆっくり息を吐いてくださいね。"],
-        ["{name}さんの集中力、頼もしいです。", "でも、壊れてしまうまで走るのは禁止ですよ。"],
-        ["午後の診察室は少し眠くなりますね。", "もし眠くなったら、無理せず目を閉じてください。"],
-        ["作業の区切りはつきましたか？", "少しだけ雑談してから戻りましょうか。"],
-        ["外の空気、どんな感じでしょうね。", "窓際で一息つくのも悪くないと思いますよ。"],
-        ["偉いですよ、ちゃんとここまで来ましたね。", "残りは私と一緒に少しずつ進めましょう。"],
-        ["肩に力が入ってますよ。", "……ほら、私がほぐしてあげたいくらいです。"],
-        ["お昼のカルテは順調ですね。", "小さな約束、ひとつでも終わったら褒めますよ。"],
-        ["{name}さんが笑ってくれると、午後の空気が軽くなります。", "さあ、もうひと踏ん張りしましょうね。"]
-      ]
-    },
-    evening: {
-      greetings: [
-        ["夕暮れですね、そろそろ一息つきましょう。", "今日の疲れが溜まりきらないうちに診察しますね。"],
-        ["外が染まってきましたよ。", "{name}さん、帰る支度はできていますか？"]
-      ],
-      pool: [
-        ["夕方って、少しだけ心細くなりますよね。", "大丈夫、私がここにいますから。"],
-        ["照明を落としたくなりますけど、手元は明るくしましょうね。", "目薬も忘れないでくださいね。"]
-      ]
-    },
-    night: {
-      greetings: [
-        ["おかえりなさい、ひと段落着いたようですね。", "さあ診察をはじめましょう。今日は1日過ごしてみてどうでしたか？"],
-        ["こんばんは、{name}さん。今日はいつもより遅かったですね。", "1日過ごしてみて、体調の変化などありましたか？"]
-      ],
-      pool: [
-        ["{name}さんが頑張っているのは、私が記録に残していますから。", "心配しないで、結果はおまけみたいなものですよ。"],
-        ["いい傾向ですね。", "ご褒美をあげましょうか。"],
-        ["君は少し乱暴な人ですね。", "少しぐらい自分に優しくなさい？"],
-        ["大丈夫、私がいますからね。", "さあ息をすって、吐いて。深呼吸は心を落ち着けますよ。"],
-        ["君にはそんな悲しそうな顔をして欲しくはないのだけど、、、。", "さあおいで、診察から始めましょうね。"],
-        ["夜の診察室は、少しだけ秘密めいていますね。", "今日あったこと、全部聞かせてくれますか？"],
-        ["時計の針が進むのが早いですね。", "夜更かししすぎないように、私が止めておきます。"],
-        ["冷えた指先、温めてあげましょうか。", "無理に強がらなくていいんですよ。"],
-        ["積み上げた時間、ちゃんと残っています。", "今夜は自分を責めるのはお休みしましょうね。"],
-        ["おつかれさま、{name}さん。", "ここまで辿り着いただけで、十分すぎるくらいです。"]
-      ]
-    }
-  };
-
-  const CONDITION_DIALOGUES = {
-    good: [
-      ["いい調子みたいですね。", "その勢いを活かして、好きなことを少しだけ進めましょう。"],
-      ["{name}さんの表情、明るいですよ。", "調子がいい日こそ、記録に残しておきましょうね。"]
-    ],
-    period: [
-      ["おなかのあたり、重たくないですか？", "今日は無理をしないで、温かい飲み物を用意しましょうね。"],
-      ["そういう日は、予定を半分にしてもいいんですよ。", "私がカルテに『安静推奨』って書いておきますから。"]
-    ],
-    sick: [
-      ["少し熱っぽかったり、だるかったりしますか？", "画面を閉じて横になるのも、立派な治療ですよ。"],
-      ["無理して笑わなくていいんです。", "水分をとって、今日は早めに休みましょうね。"]
-    ],
-    low: [
-      ["心が沈んでいるときは、言葉も重くなりますよね。", "黙ったままでも構いません。そばにいますから。"],
-      ["大丈夫、私がいますからね。", "今は考え込まず、タッチリセットで指先だけ動かしましょう。"]
-    ]
-  };
-
-  const SIDE_STORIES = [
-    // 3. 嘘のうまい主治医
-    [
-      "……本当に、大丈夫なんですか？",
-      "{name}さんって、嘘をつくときに少しだけ目が泳ぎますよね。可愛いですけど、主治医にはお見通しですよ。",
-      "……まあ、私も人のことは言えませんけどね。",
-      "大丈夫、私がそばにいますから。今はもう、全部私に預けてしまいましょうね。"
-    ],
-    // 4. おやすみ前の悪戯
-    [
-      "まだ起きているんですか？……悪い子ですね。",
-      "画面を閉じないといけない時間だと思いますけど、どうしてもと言うなら、あと5分だけお話ししましょうか。",
-      "……その代わり、5分経ったら素直に目を閉じるって約束してください。",
-      "いい子ですね。さあ、息を吸って、吐いて……。今夜くらいは、いい夢が見られますように。"
-    ],
-    // 1. 雨の夜の閉院後
-    [
-      "雨、強くなってきましたね。……受付の鍵は、もう閉めてきました。",
-      "{name}さん、今日は帰りたくないって顔をしてますよ。無理に笑わなくていいんです。",
-      "……仕方ないですね。少しだけ、ここで雨宿りしていきましょうか。診察時間外ですけど、私の特権ということで。",
-      "ほら、もう少しこっちに来てください。肩、少し冷えてますよ。温まるまで、帰してあげませんから。"
-    ],
-    // 2. インクのついた手
-    [
-      "……手、見せてください。",
-      "ああ、やっぱり。袖口にも、指先にも、たくさんインクがついてますね。",
-      "頑張った証拠なのはわかってますけど、君は少し乱暴な人ですね。少しぐらい自分に優しくなさい？",
-      "……ほら、動かないで。濡れタオルで拭いてあげますから。ついでに、その疲れ切った頭も撫でておきますね。"
-    ]
-  ];
-
-  // ---------------- 日付・時間帯・約束引継 ----------------
-  function checkDateRolloverAndGreet() {
-    const now = new Date();
-    const todayKey = getDateKey(now);
-    const period = getTimePeriod(now.getHours());
-
-    if (state.lastOpenedDate && state.lastOpenedDate !== todayKey) {
-      // 明日の小さな約束 → 今日の小さな約束へ自動引継
-      const carried = state.tomorrowPromises.map(p => ({ ...p, done: false }));
-      state.todayPromises = [...carried, ...state.todayPromises];
-      state.tomorrowPromises = [];
-      pushSystemMessage("日付が変わりました。「明日の小さな約束」を今日へ引き継ぎました。");
-    }
-
-    state.lastOpenedDate = todayKey;
-
-    if (state.lastGreetedPeriod !== period) {
-      state.lastGreetedPeriod = period;
-      const pack = DIALOGUES[period] || DIALOGUES.night;
-      const greetingLines = pickRandom(pack.greetings);
-      playLinesSequentially(greetingLines);
-    }
-
-    saveState();
-  }
-
-  function updateClockAndEnvironment() {
-    const now = new Date();
-    const period = getTimePeriod(now.getHours());
-    const weekdays = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-
-    document.getElementById("date-weekday").textContent = weekdays[now.getDay()];
-    document.getElementById("date-main").textContent = `${now.getMonth() + 1}/${now.getDate()}`;
-    document.getElementById("clock-display").textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-    document.getElementById("time-period-badge").textContent = getPeriodLabel(period);
-
-    document.body.classList.remove("time-morning", "time-day", "time-evening", "time-night");
-    document.body.classList.add(`time-${period}`);
-
-    document.body.classList.toggle("rain-mode", Boolean(state.rainMode));
-    document.getElementById("weather-icon").textContent = state.rainMode ? "🌧" : "☀";
-    document.getElementById("weather-label").textContent = state.rainMode ? "雨" : "晴れ";
-  }
-
-  // ---------------- チャット表示（LINE風2分割テンポ） ----------------
-  function pushSystemMessage(text) {
-    state.chatLog.push({ sender: "system", text, time: formatNowHM() });
-    saveState();
-    renderChat();
-  }
-
-  function formatNowHM() {
-    const d = new Date();
-    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  }
-
-  function playLinesSequentially(lines, delayMs = 1100) {
-    lines.forEach((raw, idx) => {
-      setTimeout(() => {
-        state.chatLog.push({
-          sender: "noah",
-          text: formatName(raw),
-          time: formatNowHM()
-        });
-        if (state.chatLog.length > 120) state.chatLog.shift();
-        saveState();
-        renderChat();
-      }, idx * delayMs);
-    });
-  }
-
-  function renderChat() {
-    const logEl = document.getElementById("chat-log");
-    logEl.innerHTML = state.chatLog.map(m => {
-      if (m.sender === "system") {
-        return `<div class="msg-row system"><div class="msg-bubble">${escapeHtml(m.text)}</div></div>`;
-      }
-      return `
-        <div class="msg-row noah">
-          <div class="msg-bubble">${escapeHtml(m.text)}</div>
-          <div class="msg-meta">ノア · ${m.time}</div>
-        </div>
-      `;
-    }).join("");
-    logEl.scrollTop = logEl.scrollHeight;
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
-  }
-
-  function triggerConversation() {
-    const period = getTimePeriod();
-    if (state.condition !== "normal" && CONDITION_DIALOGUES[state.condition]) {
-      playLinesSequentially(pickRandom(CONDITION_DIALOGUES[state.condition]));
-      return;
-    }
-    const pool = (DIALOGUES[period] || DIALOGUES.night).pool;
-    playLinesSequentially(pickRandom(pool));
-  }
-
-  function triggerSideStory() {
-    const story = SIDE_STORIES[state.storyIndex % SIDE_STORIES.length];
-    state.storyIndex += 1;
-    saveState();
-    playLinesSequentially(story, 1450);
-  }
-
-  // ---------------- ノアの視線切替 ----------------
-  function startGazeLoop() {
-    const sprite = document.getElementById("noah-sprite");
-    gazeInterval = setInterval(() => {
-      const toMonitor = Math.random() < 0.28;
-      sprite.classList.toggle("is-looking-monitor", toMonitor);
-      sprite.classList.toggle("is-looking-user", !toMonitor);
-    }, 5500);
-  }
-
-  // ---------------- カルテ（気分・約束） ----------------
-  function renderMoods() {
-    const ul = document.getElementById("mood-history-list");
-    const labels = { 5: "☀ 穏やか", 4: "🙂 良い", 3: "☁ 普通", 2: "🌧 疲れ", 1: "🌙 しんどい" };
-    ul.innerHTML = state.moods.slice(0, 8).map(m => `
-      <li class="record-item">
-        <span><strong>${labels[m.score] || "普通"}</strong> ${m.memo ? `— ${escapeHtml(m.memo)}` : ""}</span>
-        <span class="date-sub">${m.date} ${m.time}</span>
-      </li>
-    `).join("");
-  }
-
-  function renderPromises() {
-    const renderList = (elId, list, key) => {
-      const ul = document.getElementById(elId);
-      ul.innerHTML = list.map(item => `
-        <li class="check-item ${item.done ? "done" : ""}">
-          <span onclick="window.__togglePromise('${key}','${item.id}')" style="cursor:pointer;flex:1;">
-            ${item.done ? "☑" : "☐"} ${escapeHtml(item.text)}
-          </span>
-          <button class="icon-btn" onclick="window.__deletePromise('${key}','${item.id}')" aria-label="削除">×</button>
-        </li>
-      `).join("");
-    };
-    renderList("today-promise-list", state.todayPromises, "todayPromises");
-    renderList("tomorrow-promise-list", state.tomorrowPromises, "tomorrowPromises");
-  }
-
-  window.__togglePromise = (key, id) => {
-    state[key] = state[key].map(p => p.id === id ? { ...p, done: !p.done } : p);
-    saveState();
-    renderPromises();
-  };
-
-  window.__deletePromise = (key, id) => {
-    state[key] = state[key].filter(p => p.id !== id);
-    saveState();
-    renderPromises();
-  };
-
-  // ---------------- タイマー（超過継続も記録） ----------------
-  function updateTimerDisplay() {
-    const el = document.getElementById("timer-display");
-    if (!timerOvertime) {
-      const m = Math.floor(timerRemainingSec / 60);
-      const s = timerRemainingSec % 60;
-      el.textContent = `${pad2(m)}:${pad2(s)}`;
-    } else {
-      const overSec = timerElapsedSec - timerPresetMin * 60;
-      const m = Math.floor(overSec / 60);
-      const s = overSec % 60;
-      el.textContent = `+${pad2(m)}:${pad2(s)}`;
-    }
-  }
-
-  function recordWorkMinutes(minutes) {
-    if (minutes <= 0) return;
-    const key = getDateKey();
-    if (!state.workLogs[key]) {
-      state.workLogs[key] = { study: 0, art: 0, exercise: 0 };
-    }
-    state.workLogs[key][timerMode] = (state.workLogs[key][timerMode] || 0) + minutes;
-    saveState();
-  }
-
-  function finishAndRecordTimer() {
-    clearInterval(timerInterval);
-    timerInterval = null;
-    timerRunning = false;
-
-    const mins = Math.max(1, Math.round(timerElapsedSec / 60));
-    recordWorkMinutes(mins);
-
-    const modeLabel = { study: "お勉強", art: "イラスト制作", exercise: "運動" }[timerMode];
-    pushSystemMessage(`${modeLabel}を${mins}分記録しました。`);
-    playLinesSequentially([
-      `偉いですよ、${modeLabel}を${mins}分続けられましたね。`,
-      "お疲れ様でした。少しだけ目を休めてくださいね。"
-    ]);
-
-    timerOvertime = false;
-    timerElapsedSec = 0;
-    timerRemainingSec = timerPresetMin * 60;
-    document.getElementById("timer-status").textContent = "記録しました。次も一緒にいきましょう。";
-    updateTimerDisplay();
-    renderReports();
-  }
-
-  // ---------------- タッチリセット ----------------
-  function initResetBoard() {
-    const board = document.getElementById("reset-board");
-    board.innerHTML = "";
-    for (let i = 0; i < 9; i++) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "reset-orb" + (i === litOrbIndex ? " lit" : "");
-      btn.addEventListener("click", () => {
-        if (i !== litOrbIndex) return;
-        state.resetCount += 1;
-        document.getElementById("reset-count").textContent = state.resetCount;
-        let next = Math.floor(Math.random() * 9);
-        if (next === litOrbIndex) next = (next + 1) % 9;
-        litOrbIndex = next;
-        saveState();
-        initResetBoard();
-      });
-      board.appendChild(btn);
-    }
-    document.getElementById("reset-count").textContent = state.resetCount;
-  }
-
-  // ---------------- レポート（7日グラフ・週次・1ヶ月メンタルの波） ----------------
-  function renderReports() {
-    const chart = document.getElementById("weekly-chart");
-    const days = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = getDateKey(d);
-      const log = state.workLogs[key] || { study: 0, art: 0, exercise: 0 };
-      days.push({ key, label: `${d.getMonth() + 1}/${d.getDate()}`, ...log });
-    }
-
-    const maxTotal = Math.max(60, ...days.map(d => d.study + d.art + d.exercise));
-    chart.innerHTML = days.map(d => {
-      const total = d.study + d.art + d.exercise;
-      const hPct = Math.round((total / maxTotal) * 100);
-      const sPct = total ? (d.study / total) * 100 : 0;
-      const aPct = total ? (d.art / total) * 100 : 0;
-      const ePct = total ? (d.exercise / total) * 100 : 0;
-      return `
-        <div class="bar-col" title="${d.label}: 勉強${d.study}m / イラスト${d.art}m / 運動${d.exercise}m">
-          <div class="bar-stack" style="height:${Math.max(6, hPct)}%;">
-            <div class="bar-seg study" style="height:${sPct}%;"></div>
-            <div class="bar-seg art" style="height:${aPct}%;"></div>
-            <div class="bar-seg exercise" style="height:${ePct}%;"></div>
-          </div>
-          <span class="bar-label">${d.label.slice(2)}</span>
-        </div>
-      `;
-    }).join("");
-
-    const sumStudy = days.reduce((a, b) => a + b.study, 0);
-    const sumArt = days.reduce((a, b) => a + b.art, 0);
-    const sumEx = days.reduce((a, b) => a + b.exercise, 0);
-    document.getElementById("weekly-report-text").textContent =
-      `直近7日の合計：お勉強 ${sumStudy}分／イラスト ${sumArt}分／運動 ${sumEx}分。\n` +
-      `主治医コメント：${formatName("{name}")}さん、積み上げは裏切りません。少しでも動けた日があれば満点ですよ。`;
-
-    // 1ヶ月メンタルの波
-    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    const recentMoods = state.moods
-      .filter(m => new Date(`${m.date.replaceAll("/", "-")}T${m.time}`).getTime() >= cutoff)
-      .slice()
-      .reverse();
-
-    const moodChart = document.getElementById("monthly-mood-chart");
-    if (recentMoods.length === 0) {
-      moodChart.innerHTML = `<span class="date-sub">まだ1ヶ月分の気分記録がありません。</span>`;
-      document.getElementById("monthly-mood-summary").textContent = "カルテタブから気分をワンタップで残してみてくださいね。";
-    } else {
-      moodChart.innerHTML = recentMoods.map(m =>
-        `<div class="mood-bar" style="height:${(m.score / 5) * 100}%;" title="${m.date} ${m.time}: ${m.score}/5"></div>`
-      ).join("");
-      const avg = (recentMoods.reduce((a, b) => a + b.score, 0) / recentMoods.length).toFixed(1);
-      document.getElementById("monthly-mood-summary").textContent =
-        `過去30日の記録数：${recentMoods.length}件 ／ 平均スコア：${avg} / 5.0\n` +
-        `波があって当然です。低い日があっても、ちゃんと戻ってきていますよ。`;
-    }
-  }
-
-  // ---------------- イベント登録 ----------------
-  function bindEvents() {
-    // タブ切替
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-        if (btn.dataset.tab === "report") renderReports();
-      });
-    });
-
-    // 会話・サイドストーリー・おやすみ
-    document.getElementById("talk-next-btn").addEventListener("click", triggerConversation);
-    document.getElementById("noah-tap-area").addEventListener("click", triggerConversation);
-    document.getElementById("side-story-btn").addEventListener("click", triggerSideStory);
-    document.getElementById("goodnight-btn").addEventListener("click", () => {
-      playLinesSequentially([
-        `おやすみなさい、${formatName("{name}")}。`,
-        "今夜くらいは、余計なこと考えずに目を閉じてくださいね。"
-      ]);
-    });
-
-    // 状態ピル
-    document.querySelectorAll(".cond-pill").forEach(pill => {
-      pill.addEventListener("click", () => {
-        const c = pill.dataset.condition;
-        state.condition = state.condition === c ? "normal" : c;
-        document.querySelectorAll(".cond-pill").forEach(p =>
-          p.classList.toggle("active", p.dataset.condition === state.condition)
-        );
-        saveState();
-        triggerConversation();
-      });
-    });
-
-    // 雨モード切替
-    document.getElementById("toggle-rain-btn").addEventListener("click", () => {
-      state.rainMode = !state.rainMode;
-      saveState();
-      updateClockAndEnvironment();
-    });
-
-    // 気分記録
-    document.querySelectorAll(".mood-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        selectedMoodScore = Number(btn.dataset.mood);
-        document.querySelectorAll(".mood-btn").forEach(b => b.classList.remove("selected"));
-        btn.classList.add("selected");
-      });
-    });
-
-    document.getElementById("save-mood-btn").addEventListener("click", () => {
-      const memo = document.getElementById("mood-memo-input").value.trim();
-      const now = new Date();
-      state.moods.unshift({
-        id: String(Date.now()),
-        date: `${now.getFullYear()}/${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}`,
-        time: formatNowHM(),
-        score: selectedMoodScore,
-        memo
-      });
-      document.getElementById("mood-memo-input").value = "";
-      saveState();
-      renderMoods();
-      renderReports();
-      pushSystemMessage("気分をカルテに記録しました。");
-    });
-
-    // 約束追加
-    const addPromise = (inputId, key) => {
-      const input = document.getElementById(inputId);
-      const text = input.value.trim();
-      if (!text) return;
-      state[key].push({ id: String(Date.now()), text, done: false });
-      input.value = "";
-      saveState();
-      renderPromises();
-    };
-    document.getElementById("add-today-promise-btn").addEventListener("click", () => addPromise("today-promise-input", "todayPromises"));
-    document.getElementById("add-tomorrow-promise-btn").addEventListener("click", () => addPromise("tomorrow-promise-input", "tomorrowPromises"));
-
-    // タイマー
-    document.querySelectorAll(".mode-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        timerMode = btn.dataset.mode;
-        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-      });
-    });
-
-    document.querySelectorAll(".preset-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        timerPresetMin = Number(btn.dataset.min);
-        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        clearInterval(timerInterval);
-        timerRunning = false;
-        timerOvertime = false;
-        timerElapsedSec = 0;
-        timerRemainingSec = timerPresetMin * 60;
-        document.getElementById("timer-status").textContent = "準備できていますよ。";
-        updateTimerDisplay();
-      });
-    });
-
-    document.getElementById("timer-start-btn").addEventListener("click", () => {
-      if (timerRunning) return;
-      timerRunning = true;
-      document.getElementById("timer-status").textContent = "集中中…そのまま続けても記録されます。";
-      timerInterval = setInterval(() => {
-        timerElapsedSec += 1;
-        if (timerRemainingSec > 0) {
-          timerRemainingSec -= 1;
-          if (timerRemainingSec === 0) {
-            playChime();
-            timerOvertime = true;
-            document.getElementById("timer-status").textContent = "終了時間です！継続中もカウントしています。";
-          }
-        }
-        updateTimerDisplay();
-      }, 1000);
-    });
-
-    document.getElementById("timer-pause-btn").addEventListener("click", () => {
-      clearInterval(timerInterval);
-      timerRunning = false;
-      document.getElementById("timer-status").textContent = "一時停止中。";
-    });
-
-    document.getElementById("timer-finish-btn").addEventListener("click", finishAndRecordTimer);
-
-    // 設定・バックアップモーダル
-    const modal = document.getElementById("settings-modal");
-    document.getElementById("open-settings-btn").addEventListener("click", () => {
-      document.getElementById("nickname-input").value = state.nickname;
-      document.getElementById("custom-img-input").value = state.customImg;
-      modal.classList.remove("hidden");
-    });
-    const closeModal = () => modal.classList.add("hidden");
-    document.getElementById("close-settings-btn").addEventListener("click", closeModal);
-    document.getElementById("close-settings-backdrop").addEventListener("click", closeModal);
-
-    document.getElementById("save-nickname-btn").addEventListener("click", () => {
-      const v = document.getElementById("nickname-input").value.trim();
-      if (v) state.nickname = v;
-      saveState();
-      pushSystemMessage(`呼び方を「${state.nickname}さん」に設定しました。`);
-    });
-
-    document.getElementById("save-img-btn").addEventListener("click", () => {
-      const path = document.getElementById("custom-img-input").value.trim();
-      state.customImg = path;
-      saveState();
-      applyCustomImg();
-    });
-
-    document.getElementById("export-json-btn").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `noah-clinic-backup-${getDateKey()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    document.getElementById("import-json-input").addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result));
-          state = { ...structuredClone(DEFAULT_STATE), ...parsed };
-          saveState();
-          applyCustomImg();
-          renderChat();
-          renderMoods();
-          renderPromises();
-          renderReports();
-          initResetBoard();
-          updateClockAndEnvironment();
-          pushSystemMessage("バックアップを復元しました。");
-          closeModal();
-        } catch {
-          alert("JSONの読み込みに失敗しました。");
-        }
-      };
-      reader.readAsText(file);
-    });
-
-    document.getElementById("clear-data-btn").addEventListener("click", () => {
-      if (!confirm("カルテと記録をすべて初期化しますか？")) return;
-      localStorage.removeItem(STORAGE_KEY);
-      state = structuredClone(DEFAULT_STATE);
-      location.reload();
-    });
-  }
-
-  function applyCustomImg() {
-    const img = document.getElementById("noah-custom-img");
-    const avatar = document.querySelector(".noah-css-avatar");
-    if (state.customImg) {
-      img.src = state.customImg;
-      img.classList.remove("hidden");
-      avatar.classList.add("hidden");
-    } else {
-      img.classList.add("hidden");
-      avatar.classList.remove("hidden");
-    }
-  }
-
-  // ---------------- 初期化 ----------------
-  bindEvents();
-  applyCustomImg();
-  updateClockAndEnvironment();
-  setInterval(updateClockAndEnvironment, 15000);
-  checkDateRolloverAndGreet();
-  renderChat();
-  renderMoods();
-  renderPromises();
-  updateTimerDisplay();
-  initResetBoard();
-  renderReports();
-  startGazeLoop();
-})();
+S.chat.forEach(c=>bubble(c.t,c.me));show('chat');todos();moods();pickers();tick();setInterval(tick,1000);say(pick(OPEN[band()]));
